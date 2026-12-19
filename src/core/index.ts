@@ -17,7 +17,19 @@ import {
   whoami,
 } from './operations/accounts';
 import { getProject, listProjects, manageProject } from './operations/projects';
-import { addComment, archiveTask, createTask, getBoard, getTask, moveTask, restoreTask, searchTasks, updateTask } from './operations/tasks';
+import {
+  addComment,
+  archiveTask,
+  createTask,
+  deleteComment,
+  editComment,
+  getBoard,
+  getTask,
+  moveTask,
+  restoreTask,
+  searchTasks,
+  updateTask,
+} from './operations/tasks';
 import type { Caller, ClientInfo, Deps, Operation } from './types';
 
 export type { AccountInfo, Caller, ClientInfo, Deps, Operation } from './types';
@@ -35,6 +47,8 @@ export const operations: Operation<any, any>[] = [
   updateTask,
   moveTask,
   addComment,
+  editComment,
+  deleteComment,
   archiveTask,
   restoreTask,
   manageProject,

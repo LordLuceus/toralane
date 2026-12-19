@@ -376,6 +376,118 @@ describe('add_comment', () => {
   });
 });
 
+describe('editing and deleting comments', () => {
+  const comment = async (who: World['writer'], body: string) =>
+    (await w.run(who, 'add_comment', { task: 'WEB-1', body })).comment.id as string;
+  const comments = async () => (await w.run(w.reader, 'get_task', { task: 'WEB-1' })).comments;
+  beforeEach(async () => {
+    await create();
+  });
+
+  it('a new comment has not been edited', async () => {
+    const added = await w.run(w.writer, 'add_comment', { task: 'WEB-1', body: 'First' });
+    expect(added.comment.edited_at).toBeNull();
+    expect((await comments())[0].edited_at).toBeNull();
+  });
+
+  it('the author edits their comment, which marks it as edited and keeps its place', async () => {
+    const first = await comment(w.writer, 'Frist');
+    await comment(w.manager, 'Second');
+    const before = await w.run(w.reader, 'get_task', { task: 'WEB-1' });
+
+    const res = await w.run(w.writer, 'edit_comment', { comment: first, body: '  First  ' });
+    expect(res.comment).toMatchObject({ id: first, author: 'wes', body: 'First', created_at: before.comments[0].created_at });
+    expect(res.task.id).toBe('WEB-1');
+    const after = await w.run(w.reader, 'get_task', { task: 'WEB-1' });
+    expect(after.comments.map((c: any) => c.body)).toEqual(['First', 'Second']);
+    expect(after.comments[0].edited_at).toEqual(res.comment.edited_at);
+    expect(Date.parse(after.comments[0].edited_at)).toBeGreaterThan(Date.parse(after.comments[0].created_at));
+    expect(after.comments[1].edited_at).toBeNull();
+    // Like a new comment, an edit counts as activity on the task but is not a new version of it.
+    expect(after.version).toBe(before.version);
+    expect(Date.parse(after.updated_at)).toBeGreaterThan(Date.parse(before.updated_at));
+  });
+
+  it('saving a comment without changing it does not mark it as edited', async () => {
+    const id = await comment(w.writer, 'Same');
+    const res = await w.run(w.writer, 'edit_comment', { comment: id, body: 'Same' });
+    expect(res.comment.edited_at).toBeNull();
+  });
+
+  it('nobody but the author can edit a comment, whatever their role', async () => {
+    const id = await comment(w.writer, 'Mine');
+    for (const other of [w.manager, w.admin]) {
+      await expectError(
+        w.run(other, 'edit_comment', { comment: id, body: 'Theirs' }),
+        'permission_denied',
+        /Only its author, wes, can edit/,
+      );
+    }
+    await expectError(w.run(w.reader, 'edit_comment', { comment: id, body: 'Theirs' }), 'permission_denied');
+    expect((await comments())[0]).toMatchObject({ body: 'Mine', edited_at: null });
+  });
+
+  it('rejects an empty edit', async () => {
+    const id = await comment(w.writer, 'Mine');
+    await expectError(w.run(w.writer, 'edit_comment', { comment: id, body: '   ' }), 'validation_failed');
+  });
+
+  it('the author deletes their comment and it is gone', async () => {
+    const first = await comment(w.writer, 'First');
+    await comment(w.manager, 'Second');
+    const res = await w.run(w.writer, 'delete_comment', { comment: first });
+    expect(res).toMatchObject({ deleted: first, task: { id: 'WEB-1' } });
+    expect((await comments()).map((c: any) => c.body)).toEqual(['Second']);
+    await expectError(w.run(w.writer, 'delete_comment', { comment: first }), 'not_found');
+    await expectError(w.run(w.writer, 'edit_comment', { comment: first, body: 'Back again' }), 'not_found');
+  });
+
+  it('a deleted comment is kept in the database, marked with when it was deleted', async () => {
+    const first = await comment(w.writer, 'First');
+    const kept = await comment(w.writer, 'Kept');
+    await w.run(w.writer, 'delete_comment', { comment: first });
+    const rows = await w.db.selectFrom('comment').select(['id', 'body', 'deleted_at']).orderBy('created_at').execute();
+    expect(rows).toEqual([
+      { id: first, body: 'First', deleted_at: expect.any(Date) },
+      { id: kept, body: 'Kept', deleted_at: null },
+    ]);
+  });
+
+  it("managers and admins can delete anyone's comment; other members cannot", async () => {
+    const mine = await comment(w.writer, 'One');
+    const also = await comment(w.writer, 'Two');
+    await w.run(w.admin, 'manage_access', { action: 'set_grant', username: 'otto', project: 'WEB', level: 'write' });
+    await expectError(
+      w.run(w.outsider, 'delete_comment', { comment: mine }),
+      'permission_denied',
+      /Only its author, wes, or a manager or admin can delete/,
+    );
+    await expectError(w.run(w.reader, 'delete_comment', { comment: mine }), 'permission_denied');
+    await w.run(w.manager, 'delete_comment', { comment: mine });
+    await w.run(w.admin, 'delete_comment', { comment: also });
+    expect(await comments()).toEqual([]);
+  });
+
+  it('an author who has lost write access can no longer edit or delete', async () => {
+    const id = await comment(w.writer, 'Mine');
+    await w.run(w.admin, 'manage_access', { action: 'set_grant', username: 'wes', project: 'WEB', level: 'read' });
+    await expectError(w.run(w.writer, 'edit_comment', { comment: id, body: 'Changed' }), 'permission_denied');
+    await expectError(w.run(w.writer, 'delete_comment', { comment: id }), 'permission_denied');
+  });
+
+  it('a comment the caller cannot see is not found, and neither is a made-up id', async () => {
+    const id = await comment(w.writer, 'Mine');
+    await expectError(w.run(w.outsider, 'edit_comment', { comment: id, body: 'x' }), 'not_found');
+    await expectError(w.run(w.outsider, 'delete_comment', { comment: id }), 'not_found');
+    await expectError(
+      w.run(w.writer, 'edit_comment', { comment: '00000000-0000-4000-8000-000000000000', body: 'x' }),
+      'not_found',
+      /get_task/,
+    );
+    await expectError(w.run(w.writer, 'delete_comment', { comment: 'not-an-id' }), 'validation_failed');
+  });
+});
+
 describe('search_tasks', () => {
   beforeEach(async () => {
     await w.run(w.manager, 'manage_project', { action: 'add_label', project: 'WEB', name: 'bug', colour: 'red' });

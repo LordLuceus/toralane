@@ -26,7 +26,11 @@ async function populate() {
   await w.run(w.writer, 'create_task', { project: 'WEB', title: 'Third' });
   await w.run(w.writer, 'move_task', { task: 'WEB-2', column: 'Blocked', blocked_reason: 'Waiting' });
   await w.run(w.writer, 'add_comment', { task: 'WEB-1', body: 'On it' });
-  await w.run(w.manager, 'add_comment', { task: 'WEB-1', body: 'Thanks' });
+  const { comment } = await w.run(w.manager, 'add_comment', { task: 'WEB-1', body: 'Thanx' });
+  await w.run(w.manager, 'edit_comment', { comment: comment.id, body: 'Thanks' });
+  // A deleted comment travels too, and stays deleted.
+  const gone = await w.run(w.writer, 'add_comment', { task: 'WEB-1', body: 'Never mind' });
+  await w.run(w.writer, 'delete_comment', { comment: gone.comment.id });
   await w.run(w.writer, 'archive_task', { task: 'WEB-3' });
 }
 
@@ -58,7 +62,7 @@ describe('project export and import', () => {
 
     await freshInstance(['maya', 'wes', 'rita']);
     const result = await importProject(w.db, data);
-    expect(result).toEqual({ project: 'WEB', tasks: 3, comments: 2, created_accounts: [] });
+    expect(result).toEqual({ project: 'WEB', tasks: 3, comments: 3, created_accounts: [] });
 
     expect(await snapshotOf()).toEqual(before);
     // Numbering carries on where the source left off.

@@ -30,25 +30,25 @@ Toralane is a Kanban project management tool in which AI agents are first-class 
 
 1. **One service layer.** The web UI's server functions, the REST API, and the MCP server all call the same service layer, which is the only place authorisation and validation happen.
 2. **Semantic structure.** Column names are free text, but each column maps to a fixed category, so an agent can tell "in progress" from "awaiting review" from "done" in any project.
-3. **Safe to retry.** Creates accept idempotency keys, updates accept an expected version, and nothing is hard-deleted by a normal write.
+3. **Safe to retry.** Creates accept idempotency keys, updates accept an expected version, and nothing is hard-deleted by a normal write. (A deleted comment, for example, is hidden but kept in the database.)
 4. **Compact responses.** Tools return short structured results with human-readable IDs (`WEB-142`), not full object dumps.
 5. **Coordination built in.** Atomic claiming stops two agents picking up the same task, and a cursor-based update feed lets an agent catch up without re-reading the board.
 
 ## 4. Data model
 
-| Entity         | Notes                                                                         |
-| -------------- | ----------------------------------------------------------------------------- |
-| Account        | A human or agent identity with a role of `admin`, `manager`, or `member`.     |
-| Project        | Has a short key (`WEB`), a name, a description, and settings.                 |
-| Column         | Belongs to a project. Has a name, position, category, and optional WIP limit. |
-| Task           | Belongs to a project and sits in exactly one column.                          |
-| Label          | Belongs to a project. Has a name and a colour.                                |
-| Milestone      | Belongs to a project. Groups tasks towards a target.                          |
-| Dependency     | A directed link: task A blocks task B.                                        |
-| Comment        | Markdown, attached to a task, with `@mentions`.                               |
-| Attachment     | A file attached to a task or a project.                                       |
-| Grant          | Gives one member account `read` or `write` on one project.                    |
-| Activity event | An immutable record of one change.                                            |
+| Entity         | Notes                                                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Account        | A human or agent identity with a role of `admin`, `manager`, or `member`.                                                                            |
+| Project        | Has a short key (`WEB`), a name, a description, and settings.                                                                                        |
+| Column         | Belongs to a project. Has a name, position, category, and optional WIP limit.                                                                        |
+| Task           | Belongs to a project and sits in exactly one column.                                                                                                 |
+| Label          | Belongs to a project. Has a name and a colour.                                                                                                       |
+| Milestone      | Belongs to a project. Groups tasks towards a target.                                                                                                 |
+| Dependency     | A directed link: task A blocks task B.                                                                                                               |
+| Comment        | Markdown, attached to a task, with `@mentions`. Its author can edit it (it is then marked as edited, and the earlier text is not kept) or delete it. |
+| Attachment     | A file attached to a task or a project.                                                                                                              |
+| Grant          | Gives one member account `read` or `write` on one project.                                                                                           |
+| Activity event | An immutable record of one change.                                                                                                                   |
 
 ### 4.1 Columns and categories
 
@@ -181,6 +181,9 @@ Every account has one role, set by an admin:
 | List and download attachments                                                 | no               | yes          | yes           | yes     | yes   |
 | Create, edit, move, and archive tasks and subtasks                            | no               | no           | yes           | yes     | yes   |
 | Comment, assign, set reviewer, apply labels, set milestone, edit dependencies | no               | no           | yes           | yes     | yes   |
+| Edit or delete a comment they wrote                                           | no               | no           | yes           | yes     | yes   |
+| Edit a comment someone else wrote                                             | no               | no           | no            | no      | no    |
+| Delete a comment someone else wrote                                           | no               | no           | no            | yes     | yes   |
 | Add or remove task attachments                                                | no               | no           | yes           | yes     | yes   |
 | Configure columns, labels, milestones, and project settings                   | no               | no           | no            | yes     | yes   |
 | Add or remove project-level attachments                                       | no               | no           | no            | yes     | yes   |
@@ -260,6 +263,8 @@ The access column shows the minimum needed. `read` and `write` mean a grant at t
 | `move_task`         | write   | Move to a column (by name or category) and position. Takes `blocked_reason` for `blocked` columns and an optional `reviewer` for `review` columns.                 |
 | `claim_task`        | write   | Atomically assign the task to the caller and move it to the first `active` column. Fails with `conflict` if someone else holds it.                                 |
 | `add_comment`       | write   | Add a Markdown comment. Accepts `idempotency_key`.                                                                                                                 |
+| `edit_comment`      | write   | Replace the text of a comment the caller wrote, by comment id. The comment is marked with `edited_at`.                                                             |
+| `delete_comment`    | write   | Delete a comment, by comment id (it is hidden, not removed from the database): the caller's own, or anyone's for a manager or admin.                               |
 | `set_dependencies`  | write   | Add or remove blockers on an existing task.                                                                                                                        |
 | `add_attachment`    | write   | Attach a file to a task. Attaching to a project needs manager.                                                                                                     |
 | `remove_attachment` | write   | Soft-delete a task attachment. Project-level attachments need manager.                                                                                             |

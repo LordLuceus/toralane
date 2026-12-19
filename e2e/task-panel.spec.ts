@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import { ACCOUNTS, announcement, card, cardLink, cardsIn, expect, rest, test, type Project } from './world';
+import { ACCOUNTS, announcement, answer, card, cardLink, cardsIn, expect, rest, test, type Project } from './world';
 
 const panel = (page: Page) => page.getByRole('complementary');
 const leaveDialog = (page: Page, id: string) => page.getByRole('dialog', { name: `Leave ${id} without saving?` });
@@ -285,6 +285,155 @@ test.describe('task panel', () => {
     await expect(comments.first().locator('time')).toHaveText(/^\d{1,2} [A-Z][a-z]+ \d{4} at \d\d:\d\d$/);
     await expect(comments).toHaveText([/@ada.*From the API/s, /@ada.*A reply here/s]);
     await expect(comments.last().locator('em')).toHaveText('reply');
+  });
+
+  test.describe('editing and deleting comments', () => {
+    const comment = (page: Page, n: number, author: string) => panel(page).getByRole('region', { name: `Comment ${n} by ${author}` });
+    const asWriter = async (id: string, body: string) => {
+      // The admin makes a token for the writer, and the comment is posted with it.
+      const token = await rest('POST', '/tokens', { name: `w-${Date.now()}`, username: ACCOUNTS.writer.username });
+      const res = await fetch(`http://localhost:3200/api/v1/tasks/${id}/comments`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ body }),
+      });
+      expect(res.status).toBe(201);
+    };
+
+    test('the author edits a comment in place; it then says it was edited', async ({ page, project }) => {
+      const id = await project.task('Discuss', { column: 'Todo' });
+      await rest('POST', `/tasks/${id}/comments`, { body: 'Frist *draft*' });
+      await open(page, project, id);
+      const mine = comment(page, 1, 'ada');
+      await expect(mine).not.toContainText('edited');
+
+      await mine.getByRole('button', { name: 'Edit', exact: true }).click();
+      const box = mine.getByLabel('Edit comment');
+      await expect(box).toBeFocused();
+      await expect(box).toHaveValue('Frist *draft*');
+      await expect(mine.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+      // Cancel puts everything back, and focus on the Edit button.
+      await box.fill('Something else');
+      await mine.getByRole('button', { name: 'Cancel' }).click();
+      await expect(mine).toContainText('Frist draft');
+      await expect(mine.getByRole('button', { name: 'Edit', exact: true })).toBeFocused();
+
+      await mine.getByRole('button', { name: 'Edit', exact: true }).click();
+      await expect(box).toHaveValue('Frist *draft*');
+      await box.fill('First *draft*');
+      await mine.getByRole('button', { name: 'Save comment' }).click();
+      await expect(announcement(page)).toHaveText('Comment saved.');
+      await expect(mine.locator('em')).toHaveText('draft');
+      await expect(mine).toContainText('First draft');
+      await expect(mine.getByRole('button', { name: 'Edit', exact: true })).toBeFocused();
+      // Two times now: when it was written and when it was edited.
+      await expect(mine.locator('p').first()).toHaveText(/^@ada · .+ at \d\d:\d\d · edited .+ at \d\d:\d\d$/);
+      await expect(mine.locator('time')).toHaveCount(2);
+
+      await page.reload();
+      await expect(comment(page, 1, 'ada')).toContainText('First draft');
+      await expect(comment(page, 1, 'ada')).toContainText('edited');
+    });
+
+    test('saving a comment unchanged does not mark it as edited', async ({ page, project }) => {
+      const id = await project.task('Discuss', { column: 'Todo' });
+      await rest('POST', `/tasks/${id}/comments`, { body: 'As it was' });
+      await open(page, project, id);
+      const mine = comment(page, 1, 'ada');
+      await mine.getByRole('button', { name: 'Edit', exact: true }).click();
+      await mine.getByRole('button', { name: 'Save comment' }).click();
+      await expect(mine.getByRole('button', { name: 'Edit', exact: true })).toBeFocused();
+      await expect(mine).not.toContainText('edited');
+      // An emptied comment is not saved.
+      await mine.getByRole('button', { name: 'Edit', exact: true }).click();
+      await mine.getByLabel('Edit comment').fill('   ');
+      await mine.getByRole('button', { name: 'Save comment' }).click();
+      await expect(mine.getByLabel('Edit comment')).toBeVisible();
+    });
+
+    test('deleting a comment asks first, then removes it and renumbers the rest', async ({ page, project }) => {
+      const id = await project.task('Discuss', { column: 'Todo' });
+      await rest('POST', `/tasks/${id}/comments`, { body: 'Goes away' });
+      await rest('POST', `/tasks/${id}/comments`, { body: 'Stays' });
+      await open(page, project, id);
+
+      await comment(page, 1, 'ada').getByRole('button', { name: 'Delete', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Delete this comment?' });
+      await expect(dialog).toContainText('It will no longer be shown, and cannot be restored from here.');
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(panel(page).getByRole('region')).toHaveCount(2);
+      await expect(comment(page, 1, 'ada').getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
+
+      await comment(page, 1, 'ada').getByRole('button', { name: 'Delete', exact: true }).click();
+      await answer(page, 'Delete this comment?', 'Delete comment');
+      await expect(announcement(page)).toHaveText('Comment deleted.');
+      await expect(panel(page).getByRole('region')).toHaveCount(1);
+      await expect(comment(page, 1, 'ada')).toContainText('Stays');
+      // The button is gone with its comment: focus goes to the Comments heading, which gives the new count.
+      const heading = panel(page).getByRole('heading', { name: 'Comments (1)' });
+      await expect(heading).toBeFocused();
+    });
+
+    test("an admin can delete someone else's comment but not edit it", async ({ page, project }) => {
+      const id = await project.task('Discuss', { column: 'Todo' });
+      await asWriter(id, 'From Wes');
+      await open(page, project, id);
+      const theirs = comment(page, 1, 'wes');
+      await expect(theirs.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+      await theirs.getByRole('button', { name: 'Delete', exact: true }).click();
+      await answer(page, 'Delete this comment?', 'Delete comment');
+      await expect(announcement(page)).toHaveText('Comment deleted.');
+      await expect(panel(page).getByRole('heading', { name: 'Comments (0)' })).toBeFocused();
+    });
+
+    test('an unsaved edit is kept when the task updates, and leaving asks about it', async ({ page, project }) => {
+      const id = await project.task('Discuss', { column: 'Todo' });
+      await rest('POST', `/tasks/${id}/comments`, { body: 'Original' });
+      await open(page, project, id);
+      const mine = comment(page, 1, 'ada');
+      await mine.getByRole('button', { name: 'Edit', exact: true }).click();
+      await mine.getByLabel('Edit comment').fill('Half-written change');
+
+      await panel(page).getByLabel('Priority').selectOption('high');
+      await expect(announcement(page)).toHaveText(`${id}: priority saved.`);
+      await expect(mine.getByLabel('Edit comment')).toHaveValue('Half-written change');
+
+      await panel(page).getByRole('button', { name: 'Close' }).click();
+      await expect(leaveDialog(page, id)).toContainText('Your changes to a comment will be lost.');
+      await leaveDialog(page, id).getByRole('button', { name: 'Keep editing' }).click();
+      await expect(mine.getByLabel('Edit comment')).toBeFocused();
+      await expect(mine.getByLabel('Edit comment')).toHaveValue('Half-written change');
+
+      // With a new comment half-written too, both are named.
+      await page.getByLabel('Add a comment').fill('Unsent');
+      await panel(page).getByRole('button', { name: 'Close' }).click();
+      await expect(leaveDialog(page, id)).toContainText('Your changes to a comment and your unsent comment will be lost.');
+      await leaveDialog(page, id).getByRole('button', { name: 'Discard' }).click();
+      await expect(panel(page)).toHaveCount(0);
+    });
+
+    test.describe('as a member with write access', () => {
+      test.use({ storageState: ACCOUNTS.writer.state });
+      test('only their own comments can be edited or deleted', async ({ page, project }) => {
+        const id = await project.task('Discuss', { column: 'Todo' });
+        await rest('POST', `/tasks/${id}/comments`, { body: 'From Ada' });
+        await asWriter(id, 'From Wes');
+        await open(page, project, id);
+        await expect(comment(page, 1, 'ada').getByRole('button')).toHaveCount(0);
+        await expect(comment(page, 2, 'wes').getByRole('button')).toHaveText(['Edit', 'Delete']);
+      });
+    });
+
+    test.describe('with read access', () => {
+      test.use({ storageState: ACCOUNTS.reader.state });
+      test('comments have no buttons', async ({ page, project }) => {
+        const id = await project.task('Discuss', { column: 'Todo' });
+        await rest('POST', `/tasks/${id}/comments`, { body: 'From Ada' });
+        await open(page, project, id);
+        await expect(comment(page, 1, 'ada')).toContainText('From Ada');
+        await expect(comment(page, 1, 'ada').getByRole('button')).toHaveCount(0);
+      });
+    });
   });
 
   test.describe('in another time zone', () => {

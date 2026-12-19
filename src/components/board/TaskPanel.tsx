@@ -2,10 +2,11 @@ import { Dialog } from '@kobalte/core/dialog';
 import { useBeforeLeave } from '@solidjs/router';
 import { For, Loading, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 
-import { getTask } from '../../lib/api';
-import { addComment, archiveTask, moveTask, restoreTask, updateTask } from '../../lib/mutations';
+import { getSession, getTask } from '../../lib/api';
+import { addComment, archiveTask, deleteComment, editComment, moveTask, restoreTask, updateTask } from '../../lib/mutations';
 import { PRIORITIES, type BoardData, type TaskDetail } from '../../lib/types';
 import { useAnnounce } from '../announcer';
+import { useConfirm } from '../confirm';
 import { LocalTime } from '../LocalTime';
 import { Markdown } from '../Markdown';
 import { PRIORITY_LABEL } from './TaskCard';
@@ -13,7 +14,138 @@ import { PRIORITY_LABEL } from './TaskCard';
 /** What would be lost by leaving the task now. */
 interface Unsaved {
   description: boolean;
+  /** The new comment being written. */
   comment: boolean;
+  /** A change to a comment already there. */
+  commentEdit: boolean;
+}
+const NOTHING_UNSAVED: Unsaved = { description: false, comment: false, commentEdit: false };
+
+type TaskComment = TaskDetail['comments'][number];
+
+/**
+ * One comment: a named region, so a screen reader can jump from comment to comment instead of
+ * reading through a long one. The number keeps the names apart, and lets the buttons inside be
+ * plain "Edit" and "Delete".
+ */
+function CommentItem(props: {
+  comment: TaskComment;
+  number: number;
+  canEdit: boolean;
+  canDelete: boolean;
+  onDirty: (id: string, dirty: boolean) => void;
+  onDeleted: (id: string) => void;
+}) {
+  const announce = useAnnounce();
+  const confirm = useConfirm();
+  // The text being edited is the user's own: a refresh of the task must not replace it.
+  const [draft, setDraft] = createSignal<string | null>(null);
+  const editing = () => draft() !== null;
+  let region!: HTMLElement;
+  // Opening and closing the editor removes the control that had focus: into the text, then back
+  // to the Edit button. In an effect, because after a save the button appears late.
+  let moveFocus = false;
+  const edit = (on: boolean) => {
+    moveFocus = true;
+    setDraft(on ? props.comment.body : null);
+  };
+  createEffect(editing, (on) => {
+    if (!moveFocus) return;
+    moveFocus = false;
+    region.querySelector<HTMLElement>(on ? 'textarea' : '[data-comment-edit]')?.focus();
+  });
+  createEffect(
+    () => editing() && draft() !== props.comment.body,
+    (dirty) => {
+      props.onDirty(props.comment.id, dirty);
+      return () => props.onDirty(props.comment.id, false);
+    },
+  );
+  const save = async (e: SubmitEvent) => {
+    e.preventDefault();
+    const body = (draft() ?? '').trim();
+    if (!body) return;
+    if (body === props.comment.body) return edit(false);
+    const res = await editComment({ comment: props.comment.id, body });
+    if (!res.ok) return announce(res.error.message, 'error');
+    announce('Comment saved.');
+    edit(false);
+  };
+  const remove = async () => {
+    const sure = await confirm({
+      title: 'Delete this comment?',
+      consequence: 'It will no longer be shown, and cannot be restored from here.',
+      action: 'Delete comment',
+    });
+    if (!sure) return;
+    const res = await deleteComment(props.comment.id);
+    if (!res.ok) return announce(res.error.message, 'error');
+    announce('Comment deleted.');
+    props.onDeleted(props.comment.id);
+  };
+  const boxId = () => `tp-comment-edit-${props.comment.id}`;
+  return (
+    <section ref={region} aria-label={`Comment ${props.number} by ${props.comment.author}`} class="rounded border border-line p-2.5">
+      <p class="mb-1 text-xs text-muted">
+        <strong class="text-ink">@{props.comment.author}</strong>
+        {' · '}
+        <LocalTime iso={props.comment.created_at} />
+        <Show when={props.comment.edited_at}>
+          {(at) => (
+            <>
+              {' · edited '}
+              <LocalTime iso={at()} />
+            </>
+          )}
+        </Show>
+      </p>
+      <Show
+        when={editing()}
+        fallback={
+          <>
+            <Markdown text={props.comment.body} />
+            <Show when={props.canEdit || props.canDelete}>
+              <div class="mt-2 flex justify-end gap-2">
+                <Show when={props.canEdit}>
+                  <button type="button" class="btn min-h-6 px-2 text-xs" data-comment-edit onClick={() => edit(true)}>
+                    Edit
+                  </button>
+                </Show>
+                <Show when={props.canDelete}>
+                  <button type="button" class="btn min-h-6 px-2 text-xs" onClick={remove}>
+                    Delete
+                  </button>
+                </Show>
+              </div>
+            </Show>
+          </>
+        }
+      >
+        <form class="flex flex-col gap-2" onSubmit={save}>
+          <label class="sr-only" for={boxId()}>
+            Edit comment
+          </label>
+          <textarea
+            class="field"
+            id={boxId()}
+            data-comment-draft
+            rows="4"
+            required
+            value={draft() ?? ''}
+            onInput={(e) => setDraft(e.currentTarget.value)}
+          />
+          <div class="flex justify-end gap-2">
+            <button type="button" class="btn" onClick={() => edit(false)}>
+              Cancel
+            </button>
+            <button type="submit" class="btn btn-primary">
+              Save comment
+            </button>
+          </div>
+        </form>
+      </Show>
+    </section>
+  );
 }
 
 function TaskForm(props: {
@@ -57,11 +189,34 @@ function TaskForm(props: {
   const [blockedColumn, setBlockedColumn] = createSignal<string | null>(null);
   const [confirming, setConfirming] = createSignal(false);
   const [commentDraft, setCommentDraft] = createSignal('');
+  // The comments with a change that has not been saved.
+  const [dirtyComments, setDirtyComments] = createSignal<string[]>([]);
+  const commentDirty = (id: string, dirty: boolean) =>
+    setDirtyComments((ids) => (dirty ? [...ids.filter((x) => x !== id), id] : ids.filter((x) => x !== id)));
   createEffect(
-    () => ({ description: editing() && description() !== props.task.description, comment: commentDraft().trim() !== '' }),
+    () => ({
+      description: editing() && description() !== props.task.description,
+      comment: commentDraft().trim() !== '',
+      commentEdit: dirtyComments().length > 0,
+    }),
     (unsaved) => {
       props.onUnsaved(unsaved);
-      return () => props.onUnsaved({ description: false, comment: false });
+      return () => props.onUnsaved(NOTHING_UNSAVED);
+    },
+  );
+  // Who may change a comment (the server decides; this only hides buttons that would be refused).
+  const session = createMemo(() => getSession());
+  const isMine = (c: TaskComment) => c.author === session().me?.username;
+  const canDeleteAny = () => session().me?.role === 'admin' || session().me?.role === 'manager';
+  // A deleted comment takes its Delete button with it: focus goes to the Comments heading once
+  // the comment has left the list. The heading then reads the new count.
+  let deleted: string | undefined;
+  createEffect(
+    () => props.task.comments.map((c) => c.id),
+    (ids) => {
+      if (!deleted || ids.includes(deleted)) return;
+      deleted = undefined;
+      document.getElementById('tp-comments')?.focus();
     },
   );
 
@@ -312,20 +467,20 @@ function TaskForm(props: {
       </section>
 
       <section>
-        <h3 class="label">Comments ({props.task.comments.length})</h3>
-        {/* Each comment is a named region, so a screen reader can jump from one to the next instead
-            of reading through a long one. The number keeps the names apart. */}
+        <h3 id="tp-comments" tabindex="-1" class="label">
+          Comments ({props.task.comments.length})
+        </h3>
         <div class="flex flex-col gap-3">
           <For each={props.task.comments} keyed={(c) => c.id}>
             {(c, i) => (
-              <section aria-label={`Comment ${i() + 1} by ${c().author}`} class="rounded border border-line p-2.5">
-                <p class="mb-1 text-xs text-muted">
-                  <strong class="text-ink">@{c().author}</strong>
-                  {' · '}
-                  <LocalTime iso={c().created_at} />
-                </p>
-                <Markdown text={c().body} />
-              </section>
+              <CommentItem
+                comment={c()}
+                number={i() + 1}
+                canEdit={canWrite() && isMine(c())}
+                canDelete={canWrite() && (isMine(c()) || canDeleteAny())}
+                onDirty={commentDirty}
+                onDeleted={(id) => (deleted = id)}
+              />
             )}
           </For>
         </div>
@@ -384,12 +539,17 @@ function TaskForm(props: {
 export function TaskPanel(props: { id: string; board: BoardData; onClose: () => void }) {
   let heading!: HTMLHeadingElement;
   const result = createMemo(() => getTask(props.id));
-  const [unsaved, setUnsaved] = createSignal<Unsaved>({ description: false, comment: false });
+  const [unsaved, setUnsaved] = createSignal<Unsaved>(NOTHING_UNSAVED);
   const unsavedText = () => {
-    const { description, comment } = unsaved();
-    if (description && comment) return 'Your changes to the description and your unsent comment will be lost.';
-    if (description) return 'Your changes to the description will be lost.';
-    return comment ? 'Your unsent comment will be lost.' : '';
+    const { description, comment, commentEdit } = unsaved();
+    const lost = [
+      description && 'your changes to the description',
+      commentEdit && 'your changes to a comment',
+      comment && 'your unsent comment',
+    ].filter((x): x is string => Boolean(x));
+    if (!lost.length) return '';
+    const list = lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}` : lost[0];
+    return `${list[0].toUpperCase()}${list.slice(1)} will be lost.`;
   };
   // The way out that is waiting for an answer in the "without saving?" dialog.
   const [leaving, setLeaving] = createSignal<{ go: () => void } | null>(null);
@@ -491,9 +651,13 @@ export function TaskPanel(props: { id: string; board: BoardData; onClose: () => 
             onCloseAutoFocus={(e: Event) => {
               // Back to the draft, wherever focus was; to the heading if another task has opened.
               e.preventDefault();
-              const { description, comment } = unsaved();
-              const draft = description ? 'tp-desc' : comment ? 'tp-comment' : 'tp-heading';
-              document.getElementById(draft)?.focus();
+              const { description, comment, commentEdit } = unsaved();
+              const draft = description
+                ? document.getElementById('tp-desc')
+                : commentEdit
+                  ? document.querySelector<HTMLElement>('[data-comment-draft]')
+                  : document.getElementById(comment ? 'tp-comment' : 'tp-heading');
+              draft?.focus();
             }}
           >
             <Dialog.Title class="text-lg font-semibold">Leave {props.id} without saving?</Dialog.Title>

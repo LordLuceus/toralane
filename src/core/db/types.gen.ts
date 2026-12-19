@@ -61,6 +61,8 @@ export interface Comment {
   author_id: string;
   body: string;
   created_at: Generated<Timestamp>;
+  deleted_at: Timestamp | null;
+  edited_at: Timestamp | null;
   id: Generated<string>;
   task_id: string;
 }

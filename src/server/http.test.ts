@@ -76,6 +76,18 @@ describe('REST API', () => {
     expect(comment.status).toBe(201);
     expect(comment.body.comment.body).toBe('On it');
 
+    const commentId = comment.body.comment.id;
+    const edited = await api('writer', 'PATCH', `/comments/${commentId}`, { body: 'On it now' });
+    expect(edited.status).toBe(200);
+    expect(edited.body.comment).toMatchObject({ id: commentId, body: 'On it now', edited_at: expect.any(String) });
+    expect((await api('manager', 'PATCH', `/comments/${commentId}`, { body: 'No' })).status).toBe(403);
+    expect((await api('reader', 'DELETE', `/comments/${commentId}`)).status).toBe(403);
+    const deleted = await api('manager', 'DELETE', `/comments/${commentId}`);
+    expect(deleted.status).toBe(200);
+    expect(deleted.body.deleted).toBe(commentId);
+    expect((await api('reader', 'GET', '/tasks/WEB-1')).body.comments).toEqual([]);
+    expect((await api('writer', 'DELETE', `/comments/${commentId}`)).status).toBe(404);
+
     const archived = await api('writer', 'DELETE', '/tasks/WEB-1');
     expect(archived.status).toBe(200);
     expect((await api('reader', 'GET', '/tasks?project=WEB')).body.tasks).toEqual([]);
@@ -251,6 +263,8 @@ describe('MCP endpoint', () => {
       'update_task',
       'move_task',
       'add_comment',
+      'edit_comment',
+      'delete_comment',
       'archive_task',
       'restore_task',
       'manage_project',
@@ -264,6 +278,8 @@ describe('MCP endpoint', () => {
       expect(hints.search_tasks).toMatchObject({ readOnlyHint: true, destructiveHint: false, idempotentHint: true });
       expect(hints.create_task).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: false });
       expect(hints.archive_task).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: true });
+      expect(hints.edit_comment).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: true });
+      expect(hints.delete_comment).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: false });
     }
   });
 

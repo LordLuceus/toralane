@@ -55,7 +55,7 @@ const TABLES = {
     accounts: ['assignee_id', 'created_by'],
   },
   task_label: { columns: ['task_id', 'label_id'], accounts: [] },
-  comment: { columns: ['id', 'task_id', 'body', 'created_at'], accounts: ['author_id'] },
+  comment: { columns: ['id', 'task_id', 'body', 'created_at', 'edited_at', 'deleted_at'], accounts: ['author_id'] },
   project_grant: { columns: ['project_id', 'level'], accounts: ['account_id'] },
 } as const;
 type Table = keyof typeof TABLES;

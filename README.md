@@ -9,7 +9,7 @@ An agent-first Kanban board: people use the web UI, agents use the MCP server, a
 - **Data model:** accounts, projects, columns with the seven categories (including `review`), tasks, labels, comments, grants, personal access tokens.
 - **Roles and grants:** admin, manager, member, with `read`/`write` grants per project. The permission matrix in SPEC §5.2 is covered by tests.
 - **Service layer:** every operation is defined once (input schema, access, handler) and reused by all three adapters.
-- **MCP server** at `/mcp` (stateless Streamable HTTP, MCP 2026-07-28): `whoami`, `list_projects`, `get_project`, `search_tasks`, `get_task`, `create_task`, `update_task`, `move_task`, `add_comment`, `archive_task`, `restore_task`, `manage_project`, `manage_access`.
+- **MCP server** at `/mcp` (stateless Streamable HTTP, MCP 2026-07-28): `whoami`, `list_projects`, `get_project`, `search_tasks`, `get_task`, `create_task`, `update_task`, `move_task`, `add_comment`, `edit_comment`, `delete_comment`, `archive_task`, `restore_task`, `manage_project`, `manage_access`.
 - **REST API** at `/api/v1`, mirroring the same operations.
 - **Web UI:** everything the MCP and REST surfaces can do. Sign-in and first-run setup, project list, board with drag-and-drop, a "Move to…" menu, keyboard moves and filters kept in the address, the same tasks as a sortable list (`?view=list`), task panel, task search, project settings (details, columns, labels, archive), people (a searchable, filterable table of accounts, and a page per account for its role, project access, password and tokens) and your own tokens.
 
@@ -104,6 +104,7 @@ TORALANE_URL=https://your-host TORALANE_TOKEN=toralane_pat_... node scripts/mcp-
 | `GET /tasks`, `POST /tasks`                                           | `search_tasks` (filters in the query string), `create_task`                                                                      |
 | `GET`, `PATCH`, `DELETE /tasks/:task`                                 | `get_task`, `update_task`, `archive_task`                                                                                        |
 | `POST /tasks/:task/move`, `POST /tasks/:task/comments`                | `move_task`, `add_comment`                                                                                                       |
+| `PATCH`, `DELETE /comments/:comment`                                  | `edit_comment` (author only), `delete_comment` (author, manager or admin); the id is in `get_task`'s comments                    |
 | `POST /tasks/:task/restore`                                           | `restore_task`                                                                                                                   |
 | `GET /accounts`, `POST /accounts`                                     | List accounts a page at a time (`text`, `role`, `is_agent`, `active`, `limit`, `cursor` in the query string), create one (admin) |
 | `GET`, `PATCH /accounts/:username`                                    | One account with its grants; set its role or `active` (admin)                                                                    |

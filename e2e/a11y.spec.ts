@@ -13,6 +13,8 @@ const pages: Record<string, (page: Page, project: Project, task: string) => Prom
     await page.goto(`/p/${project.key}?task=${task}`);
     await expect(page.getByRole('complementary').getByLabel('Title')).toBeVisible();
     await page.getByRole('button', { name: 'Edit description' }).click();
+    // A comment being edited, too.
+    await page.getByRole('complementary').getByRole('region').getByRole('button', { name: 'Edit', exact: true }).click();
   },
   'board with filters': async (page, project) => {
     await page.goto(`/p/${project.key}?priority=urgent`);

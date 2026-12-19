@@ -114,6 +114,8 @@ const ROUTES: Route[] = [
   { method: 'POST', path: '/tasks/:task/restore', op: 'restore_task', input: ({ params }) => params },
   { method: 'POST', path: '/tasks/:task/move', op: 'move_task', input: body((p) => p) },
   { method: 'POST', path: '/tasks/:task/comments', op: 'add_comment', status: 201, input: body((p) => p) },
+  { method: 'PATCH', path: '/comments/:comment', op: 'edit_comment', input: body((p) => p) },
+  { method: 'DELETE', path: '/comments/:comment', op: 'delete_comment', input: ({ params }) => params },
 
   { method: 'GET', path: '/accounts', op: 'manage_access', input: ({ query }) => ({ ...query, action: 'list_accounts' }) },
   { method: 'GET', path: '/accounts/:username', op: 'manage_access', input: ({ params }) => ({ ...params, action: 'get_account' }) },

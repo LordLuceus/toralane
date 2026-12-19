@@ -338,7 +338,9 @@ export const createTask = defineOperation({
 export const getTask = defineOperation({
   name: 'get_task',
   title: 'Get task',
-  description: 'Return a full task: description, assignee, labels, blocked reason and its most recent comments.',
+  description:
+    'Return a full task: description, assignee, labels, blocked reason and its most recent comments. ' +
+    'Each comment has the `id` that edit_comment and delete_comment take, and `edited_at` if its text was changed.',
   access: 'read',
   hints: READ,
   mcp: true,
@@ -348,14 +350,17 @@ export const getTask = defineOperation({
     const comments = await ctx.db
       .selectFrom('comment as c')
       .innerJoin('account as a', 'a.id', 'c.author_id')
-      .select(['c.id', 'a.username as author', 'c.body', 'c.created_at'])
+      .select(['c.id', 'a.username as author', 'c.body', 'c.created_at', 'c.edited_at'])
       .where('c.task_id', '=', task.uuid)
+      .where('c.deleted_at', 'is', null)
       .orderBy('c.created_at', 'desc')
       .limit(20)
       .execute();
     return {
       ...full(task),
-      comments: comments.reverse().map((c) => ({ ...c, created_at: c.created_at.toISOString() })),
+      comments: comments
+        .reverse()
+        .map((c) => ({ ...c, created_at: c.created_at.toISOString(), edited_at: c.edited_at?.toISOString() ?? null })),
     };
   },
 });
@@ -526,10 +531,114 @@ export const addComment = defineOperation({
         .where('id', '=', task.uuid)
         .execute();
       return {
-        comment: { id: row.id, author: ctx.caller.account.username, body: input.body, created_at: row.created_at.toISOString() },
+        comment: {
+          id: row.id,
+          author: ctx.caller.account.username,
+          body: input.body,
+          created_at: row.created_at.toISOString(),
+          edited_at: null as string | null,
+        },
         task: summary(task),
       };
     });
+  },
+});
+
+const commentIdInput = z.uuid().describe('Comment id, from get_task or add_comment');
+
+/** The comment and its task, locked for a write. Hidden comments are "not found", like hidden tasks. */
+async function requireComment(ctx: Ctx, id: string) {
+  const comment = await ctx.db
+    .selectFrom('comment as c')
+    .innerJoin('account as a', 'a.id', 'c.author_id')
+    .select(['c.id', 'c.task_id', 'c.author_id', 'a.username as author', 'c.body', 'c.created_at', 'c.edited_at'])
+    .where('c.id', '=', id)
+    .where('c.deleted_at', 'is', null)
+    .forUpdate('c')
+    .executeTakeFirst();
+  const [task] = comment ? await selectTasks(ctx.db, sql`t.id = ${comment.task_id} and p.archived_at is null`, sql`for update of t`) : [];
+  const access = task ? await projectAccess(ctx.db, ctx.caller.account, task.project_id) : 'none';
+  if (!comment || !task || access === 'none') {
+    throw new ToralaneError('not_found', 'Comment not found. Call get_task to see the comments of a task and their ids.');
+  }
+  return { comment, task, access, mine: comment.author_id === ctx.caller.account.id };
+}
+
+const touchTask = (ctx: Ctx, task: TaskRow) =>
+  ctx.db
+    .updateTable('task')
+    .set({ updated_at: sql`clock_timestamp()` })
+    .where('id', '=', task.uuid)
+    .execute();
+
+export const editComment = defineOperation({
+  name: 'edit_comment',
+  title: 'Edit comment',
+  description:
+    'Replace the text of a comment you wrote. Only the author can edit a comment. The comment keeps its place and is marked as edited (`edited_at`); the earlier text is not kept.',
+  access: 'write',
+  hints: { readOnly: false, destructive: true, idempotent: true },
+  mcp: true,
+  input: z.strictObject({
+    comment: commentIdInput,
+    body: z.string().trim().min(1).max(50_000).describe('The new Markdown text; it replaces the old text'),
+  }),
+  async handler(ctx, input) {
+    const { comment, task, access, mine } = await requireComment(ctx, input.comment);
+    assertAccess(ctx, access, 'write', task.project, 'Editing comments');
+    if (!mine) {
+      throw new ToralaneError(
+        'permission_denied',
+        `Only its author, ${comment.author}, can edit this comment. Add a comment of your own instead.`,
+      );
+    }
+    let editedAt = comment.edited_at;
+    if (input.body !== comment.body) {
+      const row = await ctx.db
+        .updateTable('comment')
+        .set({ body: input.body, edited_at: sql`clock_timestamp()` })
+        .where('id', '=', comment.id)
+        .returning('edited_at')
+        .executeTakeFirstOrThrow();
+      editedAt = row.edited_at;
+      await touchTask(ctx, task);
+    }
+    return {
+      comment: {
+        id: comment.id,
+        author: comment.author,
+        body: input.body,
+        created_at: comment.created_at.toISOString(),
+        edited_at: editedAt?.toISOString() ?? null,
+      },
+      task: summary(task),
+    };
+  },
+});
+
+export const deleteComment = defineOperation({
+  name: 'delete_comment',
+  title: 'Delete comment',
+  description:
+    'Delete a comment. You can delete a comment you wrote; managers and admins can delete any comment. It is no longer shown anywhere and nothing is left in its place; it cannot be restored through the API.',
+  access: 'write',
+  hints: { readOnly: false, destructive: true, idempotent: false },
+  mcp: true,
+  input: z.strictObject({ comment: commentIdInput }),
+  async handler(ctx, input) {
+    const { comment, task, access, mine } = await requireComment(ctx, input.comment);
+    assertAccess(ctx, access, 'write', task.project, 'Deleting comments');
+    if (!mine && roleAccess(ctx.caller.account.role) === 'none') {
+      throw new ToralaneError('permission_denied', `Only its author, ${comment.author}, or a manager or admin can delete this comment.`);
+    }
+    // Hidden, not removed: nothing is hard-deleted by a normal write.
+    await ctx.db
+      .updateTable('comment')
+      .set({ deleted_at: sql`clock_timestamp()` })
+      .where('id', '=', comment.id)
+      .execute();
+    await touchTask(ctx, task);
+    return { deleted: comment.id, task: summary(task) };
   },
 });
 

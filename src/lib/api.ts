@@ -178,6 +178,16 @@ export async function addComment(input: { task: string; body: string }) {
   return call<unknown>('add_comment', input);
 }
 
+export async function editComment(input: { comment: string; body: string }) {
+  'use server';
+  return call<unknown>('edit_comment', input);
+}
+
+export async function deleteComment(comment: string) {
+  'use server';
+  return call<unknown>('delete_comment', { comment });
+}
+
 export async function createToken(input: { name: string; username?: string; expires_in_days?: number }) {
   'use server';
   return call<TokenCreated>('create_token', input);
