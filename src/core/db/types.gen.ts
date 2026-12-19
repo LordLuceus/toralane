@@ -45,6 +45,7 @@ export interface Account {
   is_agent: Generated<boolean>;
   name: string;
   role: string;
+  seen_release: string | null;
   username: string;
 }
 

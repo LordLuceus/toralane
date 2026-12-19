@@ -13,6 +13,7 @@ import type {
   BoardData,
   ProjectDetail,
   ProjectList,
+  ReleaseNotes,
   SearchFilters,
   SearchResults,
   TaskDetail,
@@ -38,12 +39,14 @@ async function call<T>(op: string, input: unknown = {}): Promise<Result<T>> {
 
 // --- Session ------------------------------------------------------------------
 
-/** The signed-in account, or null. Never redirects: the shell uses it on every page. */
+/** The signed-in account, or null, and the release notes it has yet to be shown. Never redirects: the shell uses it on every page. */
 export const getSession = query(async () => {
   'use server';
   const caller = await sessionCaller(getRequestEvent()!.request);
-  if (!caller) return { me: null, needsSetup: await toralane.needsSetup() };
-  return { me: (await toralane.execute(caller, 'whoami', {})) as WhoAmI, needsSetup: false };
+  if (!caller) return { me: null, needsSetup: await toralane.needsSetup(), whatsNew: null };
+  const me = (await toralane.execute(caller, 'whoami', {})) as WhoAmI;
+  // The newest release's notes, until this account has been shown them (components/WhatsNew.tsx).
+  return { me, needsSetup: false, whatsNew: await toralane.unseenRelease(caller) };
 }, 'session');
 
 /** First-run setup: creates the first admin account. */
@@ -58,7 +61,21 @@ export async function setupAdmin(input: { username: string; name: string; email:
   }
 }
 
+/** Records that the signed-in account has been shown the running version's notes. */
+export async function markReleaseSeen(): Promise<Result<true>> {
+  'use server';
+  const caller = await sessionCaller(getRequestEvent()!.request);
+  if (!caller) throw redirect('/login');
+  await toralane.markReleaseSeen(caller);
+  return { ok: true, data: true };
+}
+
 // --- Reads ----------------------------------------------------------------------
+
+export const getReleaseNotes = query(async () => {
+  'use server';
+  return call<ReleaseNotes>('get_release_notes');
+}, 'release-notes');
 
 export const getProjects = query(async () => {
   'use server';

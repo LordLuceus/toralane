@@ -128,6 +128,33 @@ export async function signIn(page: Page, email: string, password = PASSWORD) {
   await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
 }
 
+/** A throwaway person who can sign in, so a test can change their account without touching the shared ones. */
+export async function makePerson() {
+  const username = `u${uniqueKey().toLowerCase()}`;
+  const person = { username, name: `Person ${username}`, email: `${username}@example.com` };
+  await rest('POST', '/accounts', { ...person, password: PASSWORD });
+  return person;
+}
+
+/**
+ * Makes an account one that has not been shown the running version's "What's new" yet, as every
+ * account is after an update. Straight in the database: nothing in the app can undo having seen it.
+ * Only for accounts from `makePerson`: on a shared account the dialog would open in other tests.
+ */
+export async function notYetShownWhatsNew(username: string) {
+  if (!new URL(DATABASE_URL).pathname.endsWith('_e2e')) throw new Error('Not a browser-test database.');
+  const db = new pg.Client({ connectionString: DATABASE_URL });
+  await db.connect();
+  await db.query('update account set seen_release = null where username = $1', [username]);
+  await db.end();
+}
+
+/** Signs in without visiting a page, so the test chooses the first page the person sees. */
+export async function signInQuietly(page: Page, email: string, password = PASSWORD) {
+  const res = await page.request.post('/api/auth/sign-in/email', { data: { email, password }, headers: { origin: APP_URL } });
+  expect(res.ok(), 'signed in').toBe(true);
+}
+
 /** A second browser that nobody is signed in to. (A new context would otherwise start as the test's own account.) */
 export async function otherBrowser(browser: Browser): Promise<Page> {
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });

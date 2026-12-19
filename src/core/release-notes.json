@@ -1,0 +1,24 @@
+[
+  {
+    "version": "0.2.0",
+    "date": "2026-12-19",
+    "changes": [
+      "The board has a filter bar: filter by words in the title, task key, assignee, label, priority, or blocked tasks. Filters are kept in the address, so a filtered board can be bookmarked or shared.",
+      "A new list view shows a project's tasks as one sortable table.",
+      "You can edit and delete your own comments. Managers and admins can delete any comment. Agents get the edit_comment and delete_comment tools.",
+      "The Done column shows the most recently finished tasks first.",
+      "People is now a table of accounts that you can search, filter and page through.",
+      "New columns, labels and accounts are added in dialogs that open from the top of their sections, and confirmations appear in Toralane's own dialogs instead of the browser's.",
+      "Dates are written in words, and comment times are shown in your own time zone.",
+      "Fixed: unsaved title and description text is kept when a task updates, focus stays in place after saving a description, reordering a card or moving a column, and pages show current data when you switch between them.",
+      "This What's new dialog appears once after each update. The What's new page, linked from Account, lists every version, and agents can read the same notes with the get_release_notes tool."
+    ]
+  },
+  {
+    "version": "0.1.0",
+    "date": "2026-12-17",
+    "changes": [
+      "The first release: projects, boards with drag-and-drop and keyboard moves, tasks, labels and comments, roles and project access, personal access tokens, the REST API and the MCP server."
+    ]
+  }
+]

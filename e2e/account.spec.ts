@@ -1,14 +1,8 @@
-import { PASSWORD, announcement, expect, otherBrowser, rest, signIn, test, uniqueKey } from './world';
+import { PASSWORD, announcement, expect, makePerson, otherBrowser, signIn, test } from './world';
 
 test.describe('account', () => {
   // Each test signs in as its own throwaway person, so the shared accounts keep their passwords.
   test.use({ storageState: { cookies: [], origins: [] } });
-  const makePerson = async () => {
-    const username = `u${uniqueKey().toLowerCase()}`;
-    await rest('POST', '/accounts', { username, name: `Person ${username}`, email: `${username}@example.com`, password: PASSWORD });
-    return { username, name: `Person ${username}`, email: `${username}@example.com` };
-  };
-
   test('a token is shown once, works on the REST API, and stops working when revoked', async ({ page }) => {
     const me = await makePerson();
     await signIn(page, me.email);

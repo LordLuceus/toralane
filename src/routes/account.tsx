@@ -4,13 +4,14 @@ import { Show, createMemo } from 'solid-js';
 
 import { Tokens } from '../components/Tokens';
 import { useAnnounce } from '../components/announcer';
-import { getSession, getTokens } from '../lib/api';
+import { getReleaseNotes, getSession, getTokens } from '../lib/api';
 import { changePassword } from '../lib/mutations';
 
 export const route = {
   preload: () => {
     void getSession();
     void getTokens();
+    void getReleaseNotes();
   },
 } satisfies RouteDefinition;
 
@@ -80,6 +81,11 @@ function ChangePassword() {
 
 export default function Account() {
   const session = createMemo(() => getSession());
+  const notes = createMemo(() => getReleaseNotes());
+  const version = () => {
+    const r = notes();
+    return r?.ok ? r.data.version : '';
+  };
   return (
     <main id="main" class="mx-auto w-full max-w-3xl p-6">
       <Title>Account - Toralane</Title>
@@ -99,6 +105,15 @@ export default function Account() {
           carries this account's full permissions.
         </p>
         <Tokens />
+      </section>
+      <section class="mt-8">
+        <h2 class="text-lg font-semibold">About Toralane</h2>
+        <p class="mt-1 text-sm">
+          {`Version ${version()}. `}
+          <a class="text-accent underline" href="/whats-new">
+            What's new
+          </a>
+        </p>
       </section>
     </main>
   );

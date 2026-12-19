@@ -3,6 +3,7 @@ import { Loading, Show, createMemo } from 'solid-js';
 import { Announcer } from './components/announcer';
 import { ConfirmProvider } from './components/confirm';
 import { FreshData } from './components/FreshData';
+import { WhatsNew } from './components/WhatsNew';
 import { getSession } from './lib/api';
 import { Router } from './router';
 import './App.css';
@@ -88,6 +89,10 @@ export default function App() {
                 <Loading fallback={<main class="p-6 text-muted">Loading…</main>}>{props.children}</Loading>
               </div>
             </div>
+            {/* Waits for the session without holding anything else back. */}
+            <Loading>
+              <WhatsNew />
+            </Loading>
           </ConfirmProvider>
         </Announcer>
       )}

@@ -3,7 +3,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 
-import { ACCOUNTS, expect, rest, test, type Project } from './world';
+import { ACCOUNTS, expect, makePerson, notYetShownWhatsNew, rest, signInQuietly, test, type Project } from './world';
 
 /** Every page, in a state with something on it. */
 const pages: Record<string, (page: Page, project: Project, task: string) => Promise<unknown>> = {
@@ -29,6 +29,7 @@ const pages: Record<string, (page: Page, project: Project, task: string) => Prom
   people: (page) => page.goto('/people'),
   'an account': (page) => page.goto('/people/wes'),
   account: (page) => page.goto('/account'),
+  "what's new": (page) => page.goto('/whats-new'),
   'page not found': (page) => page.goto('/nowhere'),
 };
 
@@ -72,6 +73,19 @@ for (const scheme of ['light', 'dark'] as const) {
       const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, colorScheme: scheme });
       const page = await context.newPage();
       await page.goto('/login');
+      expect(await violations(page)).toEqual([]);
+      await context.close();
+    });
+
+    test("what's new dialog", async ({ browser }) => {
+      // As a throwaway person: the dialog must never open for the shared accounts.
+      const person = await makePerson();
+      await notYetShownWhatsNew(person.username);
+      const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, colorScheme: scheme });
+      const page = await context.newPage();
+      await signInQuietly(page, person.email);
+      await page.goto('/');
+      await expect(page.getByRole('dialog', { name: /^What's new in version/ })).toBeVisible();
       expect(await violations(page)).toEqual([]);
       await context.close();
     });

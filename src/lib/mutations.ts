@@ -43,3 +43,4 @@ export const editComment = mutation(api.editComment);
 export const deleteComment = mutation(api.deleteComment);
 export const createToken = mutation(api.createToken);
 export const revokeToken = mutation(api.revokeToken);
+export const markReleaseSeen = mutation(api.markReleaseSeen);

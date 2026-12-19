@@ -1,13 +1,13 @@
 import { revalidate, useBeforeLeave } from '@solidjs/router';
 
-import { getProjects, getSession } from '../lib/api';
+import { getProjects, getReleaseNotes, getSession } from '../lib/api';
 
 /**
  * Queries read by more than one page. The router reuses a cached query, however old, while anything
  * on screen reads it, and the page being left still counts: without this, going from People to
  * Projects would show the project list as it was when People loaded.
  */
-const SHARED = [getSession.key, getProjects.key];
+const SHARED = [getSession.key, getProjects.key, getReleaseNotes.key];
 
 /** Makes every page show current data when you switch to it. Renders nothing. */
 export function FreshData() {

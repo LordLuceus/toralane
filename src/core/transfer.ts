@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import type { Db } from './db/client';
 import { ToralaneError } from './errors';
+import { CURRENT_VERSION } from './releases';
 
 const row = z.record(z.string(), z.unknown());
 const exportSchema = z.object({
@@ -169,7 +170,7 @@ export async function importProject(db: Db, input: unknown, options: { createAcc
     for (const a of missing) {
       const created = await trx
         .insertInto('account')
-        .values({ username: a.username, name: a.name, is_agent: a.is_agent, role: 'member', active: false })
+        .values({ username: a.username, name: a.name, is_agent: a.is_agent, role: 'member', active: false, seen_release: CURRENT_VERSION })
         .returning('id')
         .executeTakeFirstOrThrow();
       idOf.set(a.username.toLowerCase(), created.id);

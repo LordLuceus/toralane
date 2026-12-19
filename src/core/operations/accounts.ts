@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { requireRole, roleAccess, type ProjectAccess } from '../access';
 import type { Account } from '../db/types.gen';
 import { ToralaneError } from '../errors';
+import { CURRENT_VERSION } from '../releases';
 import { decodeCursor, encodeCursor, nameInput, pageInput, projectKeyInput, usernameInput } from '../shared';
 import { READ, ROLES, defineOperation, type AccountInfo, type Caller, type ClientInfo, type Ctx, type Deps, type Role } from '../types';
 
@@ -159,6 +160,8 @@ export async function insertAccount(
       role: input.role,
       is_agent: input.is_agent,
       auth_user_id: authUserId,
+      // A new account has nothing to catch up on: "What's new" starts with the next version.
+      seen_release: CURRENT_VERSION,
     })
     .returningAll()
     .executeTakeFirstOrThrow();

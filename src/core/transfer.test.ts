@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { expectError, makeWorld, resetDb, type World } from '../../test/harness';
+import { CURRENT_VERSION } from './releases';
 import { exportProject, importProject, type ProjectExport } from './transfer';
 
 let w: World;
@@ -94,6 +95,9 @@ describe('project export and import', () => {
     expect(result.created_accounts).toEqual(['rita', 'wes']);
     const { accounts } = await w.run(w.admin, 'manage_access', { action: 'list_accounts' });
     expect(accounts.find((a: any) => a.username === 'wes')).toMatchObject({ active: false, role: 'member', email: null });
+    // A placeholder has nothing to catch up on when it is reactivated: no "what's new" for old versions.
+    const placeholder = await w.db.selectFrom('account').select('seen_release').where('username', '=', 'wes').executeTakeFirstOrThrow();
+    expect(placeholder.seen_release).toBe(CURRENT_VERSION);
     expect((await w.run(w.admin, 'get_task', { task: 'WEB-2' })).assignee).toBe('wes');
   });
 

@@ -2,6 +2,7 @@
 // the operations themselves (type-only: nothing from core reaches the bundle).
 import type { whoami, createToken, listTokens } from '../core/operations/accounts';
 import type { getProject, listProjects } from '../core/operations/projects';
+import type { getReleaseNotes } from '../core/operations/releases';
 import type { createTask, getBoard, getTask } from '../core/operations/tasks';
 
 type Out<T extends { handler: (...args: never[]) => Promise<unknown> }> = Awaited<ReturnType<T['handler']>>;
@@ -9,6 +10,8 @@ type Out<T extends { handler: (...args: never[]) => Promise<unknown> }> = Awaite
 export type WhoAmI = Out<typeof whoami>;
 export type ProjectList = Out<typeof listProjects>;
 export type ProjectDetail = Out<typeof getProject>;
+export type ReleaseNotes = Out<typeof getReleaseNotes>;
+export type Release = ReleaseNotes['releases'][number];
 export interface AccountRow {
   username: string;
   name: string;

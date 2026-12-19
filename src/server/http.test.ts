@@ -4,6 +4,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { makeWorld, type World } from '../../test/harness';
+import { CURRENT_VERSION, RELEASES } from '../core/releases';
 import { createHttp, type Http } from './http';
 
 let w: World;
@@ -55,6 +56,16 @@ describe('REST API', () => {
     const res = await api('writer', 'GET', '/whoami');
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ username: 'wes', client: 'writer script' });
+  });
+
+  it('GET /release-notes returns the running version and what changed, optionally since a version', async () => {
+    const all = await api('outsider', 'GET', '/release-notes');
+    expect(all.status).toBe(200);
+    expect(all.body).toEqual({ version: CURRENT_VERSION, releases: RELEASES });
+    const none = await api('outsider', 'GET', `/release-notes?since=${CURRENT_VERSION}`);
+    expect(none.body).toEqual({ version: CURRENT_VERSION, releases: [] });
+    expect((await api('outsider', 'GET', '/release-notes?since=soon')).status).toBe(422);
+    expect((await api(null, 'GET', '/release-notes')).status).toBe(401);
   });
 
   it('covers the task lifecycle', async () => {
@@ -269,6 +280,7 @@ describe('MCP endpoint', () => {
       'restore_task',
       'manage_project',
       'manage_access',
+      'get_release_notes',
     ];
     for (const who of ['outsider', 'admin'] as const) {
       const { tools } = await (await connect(who)).listTools();
@@ -276,11 +288,20 @@ describe('MCP endpoint', () => {
       for (const t of tools) expect(t.inputSchema.type).toBe('object');
       const hints = Object.fromEntries(tools.map((t) => [t.name, t.annotations]));
       expect(hints.search_tasks).toMatchObject({ readOnlyHint: true, destructiveHint: false, idempotentHint: true });
+      expect(hints.get_release_notes).toMatchObject({ readOnlyHint: true, destructiveHint: false, idempotentHint: true });
       expect(hints.create_task).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: false });
       expect(hints.archive_task).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: true });
       expect(hints.edit_comment).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: true });
       expect(hints.delete_comment).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: false });
     }
+  });
+
+  it('tells agents which version is running and what changed', async () => {
+    const client = await connect('reader');
+    expect(client.getServerVersion()).toMatchObject({ name: 'toralane', version: CURRENT_VERSION });
+    const notes = await call(client, 'get_release_notes', { since: '0.0.1' });
+    expect(notes.isError).toBe(false);
+    expect(notes.data).toEqual({ version: CURRENT_VERSION, releases: RELEASES });
   });
 
   it('runs tools as the token account and returns compact structured results', async () => {

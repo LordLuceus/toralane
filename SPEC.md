@@ -272,6 +272,7 @@ The access column shows the minimum needed. `read` and `write` mean a grant at t
 | `restore_task`      | manager | Restore an archived task to the bottom of the column it was archived from (top of a done column).                                                                  |
 | `manage_project`    | manager | Create, update, archive, or restore projects, columns, labels, and milestones, and change project settings.                                                        |
 | `manage_access`     | admin   | Create or deactivate accounts, set roles, set grants, and set a person's password.                                                                                 |
+| `get_release_notes` | any     | Return the running version and what changed in each version, newest first; `since` limits it to newer versions.                                                    |
 
 **`blocked_by` rules**
 
@@ -368,6 +369,7 @@ Errors use a small fixed set of codes: `not_found`, `permission_denied`, `confli
 - **Command palette and shortcuts:** every action is reachable from the keyboard, including create, move, assign, request review, and label.
 - **Projects area:** settings (including `enforce_dependencies` and `prevent_self_approval`), columns, labels, milestones, project-level attachments, and the archive. Visible to managers and admins.
 - **Access area:** accounts, roles, grants, tokens, and the audit log. Visible to admins only.
+- **What's new:** the first page an account loads after an update opens a dialog with that version's changes, once per account and never in the middle of work. A page lists every version.
 - **Agent visibility:** agent accounts have a badge, activity shows the client used, and the board can be filtered to "changed by agents".
 
 ## 9. Accessibility

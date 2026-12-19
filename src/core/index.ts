@@ -17,6 +17,7 @@ import {
   whoami,
 } from './operations/accounts';
 import { getProject, listProjects, manageProject } from './operations/projects';
+import { getReleaseNotes } from './operations/releases';
 import {
   addComment,
   archiveTask,
@@ -30,6 +31,7 @@ import {
   searchTasks,
   updateTask,
 } from './operations/tasks';
+import { CURRENT_VERSION, RELEASES, compareVersions, type Release } from './releases';
 import type { Caller, ClientInfo, Deps, Operation } from './types';
 
 export type { AccountInfo, Caller, ClientInfo, Deps, Operation } from './types';
@@ -53,6 +55,7 @@ export const operations: Operation<any, any>[] = [
   restoreTask,
   manageProject,
   manageAccess,
+  getReleaseNotes,
   changePassword,
   createToken,
   listTokens,
@@ -117,6 +120,24 @@ export function createToralane(deps: Deps) {
     },
 
     callerFor,
+
+    /**
+     * The newest release, if this account has not been shown it yet: what the web UI's "What's new"
+     * dialog opens with. Not an operation, because having seen a dialog is the web UI's own business;
+     * the notes themselves are `get_release_notes`.
+     */
+    async unseenRelease(caller: Caller): Promise<Release | null> {
+      const row = await db.selectFrom('account').select('seen_release').where('id', '=', caller.account.id).executeTakeFirst();
+      if (!row) return null;
+      return row.seen_release === null || compareVersions(CURRENT_VERSION, row.seen_release) > 0 ? RELEASES[0] : null;
+    },
+
+    /** Records that this account has been shown the notes of the running version. Never moves backwards. */
+    async markReleaseSeen(caller: Caller): Promise<void> {
+      const row = await db.selectFrom('account').select('seen_release').where('id', '=', caller.account.id).executeTakeFirst();
+      if (!row || (row.seen_release !== null && compareVersions(CURRENT_VERSION, row.seen_release) <= 0)) return;
+      await db.updateTable('account').set({ seen_release: CURRENT_VERSION }).where('id', '=', caller.account.id).execute();
+    },
 
     /** The caller behind a browser session's auth user, or null. */
     async callerForAuthUser(authUserId: string, client: ClientInfo): Promise<Caller | null> {

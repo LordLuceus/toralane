@@ -9,9 +9,9 @@ An agent-first Kanban board: people use the web UI, agents use the MCP server, a
 - **Data model:** accounts, projects, columns with the seven categories (including `review`), tasks, labels, comments, grants, personal access tokens.
 - **Roles and grants:** admin, manager, member, with `read`/`write` grants per project. The permission matrix in SPEC §5.2 is covered by tests.
 - **Service layer:** every operation is defined once (input schema, access, handler) and reused by all three adapters.
-- **MCP server** at `/mcp` (stateless Streamable HTTP, MCP 2026-07-28): `whoami`, `list_projects`, `get_project`, `search_tasks`, `get_task`, `create_task`, `update_task`, `move_task`, `add_comment`, `edit_comment`, `delete_comment`, `archive_task`, `restore_task`, `manage_project`, `manage_access`.
+- **MCP server** at `/mcp` (stateless Streamable HTTP, MCP 2026-07-28): `whoami`, `list_projects`, `get_project`, `search_tasks`, `get_task`, `create_task`, `update_task`, `move_task`, `add_comment`, `edit_comment`, `delete_comment`, `archive_task`, `restore_task`, `manage_project`, `manage_access`, `get_release_notes`.
 - **REST API** at `/api/v1`, mirroring the same operations.
-- **Web UI:** everything the MCP and REST surfaces can do. Sign-in and first-run setup, project list, board with drag-and-drop, a "Move to…" menu, keyboard moves and filters kept in the address, the same tasks as a sortable list (`?view=list`), task panel, task search, project settings (details, columns, labels, archive), people (a searchable, filterable table of accounts, and a page per account for its role, project access, password and tokens) and your own tokens.
+- **Web UI:** everything the MCP and REST surfaces can do. Sign-in and first-run setup, project list, board with drag-and-drop, a "Move to…" menu, keyboard moves and filters kept in the address, the same tasks as a sortable list (`?view=list`), task panel, task search, project settings (details, columns, labels, archive), people (a searchable, filterable table of accounts, and a page per account for its role, project access, password and tokens), your own tokens, and a "What's new" dialog that opens once per account after each update, with a page that lists every version.
 
 Later phases add dependencies, subtasks, milestones, reviewers, the self-approval rule, notifications, `claim_task`, `next_tasks`, `get_updates`, live updates and activity (P2), then attachments, the Projects and Access areas, OAuth, rate limits and the audit log (P3).
 
@@ -95,6 +95,7 @@ TORALANE_URL=https://your-host TORALANE_TOKEN=toralane_pat_... node scripts/mcp-
 | Method and path                                                       | Operation                                                                                                                        |
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /whoami`                                                         | `whoami`                                                                                                                         |
+| `GET /release-notes`                                                  | `get_release_notes`: the running version and what changed in each (`?since=0.1.0` for newer ones only)                           |
 | `GET /projects`, `POST /projects`                                     | `list_projects`, create project                                                                                                  |
 | `GET`, `PATCH`, `DELETE /projects/:project`                           | `get_project`, update, archive                                                                                                   |
 | `POST /projects/:project/restore`                                     | Restore an archived project (`GET /projects?include_archived=true` lists them)                                                   |
@@ -132,12 +133,15 @@ Without a published image yet, `docker compose up -d --build` builds one from a 
 
 ### Releases
 
+Before publishing a release, add its entry at the top of `src/core/release-notes.json`: the version without the `v`, the date, and the changes people will notice, as whole sentences with the most noticeable first. The app takes its version from the newest entry and shows that entry's changes once to every account in the "What's new" dialog; agents read the same file with `get_release_notes`. The release tag must be `v` plus that version (`v0.2.0`, or `v0.2.0-rc.1` for a pre-release).
+
 Publishing a GitHub release runs `.github/workflows/release.yml`, which:
 
-1. builds the image and pushes it to `ghcr.io/lordluceus/toralane` under the release tag (and `latest`);
-2. copies `compose.yaml` to the server over SSH;
-3. backs the database up to `backups/before-<tag>.dump` in the Toralane folder (the newest 30 are kept);
-4. sets `TORALANE_VERSION` in the server's `.env` to the tag, pulls the image and restarts, waiting until the app is healthy.
+1. checks that the release notes have an entry for the tag, and stops if they don't;
+2. builds the image and pushes it to `ghcr.io/lordluceus/toralane` under the release tag (and `latest`);
+3. copies `compose.yaml` to the server over SSH;
+4. backs the database up to `backups/before-<tag>.dump` in the Toralane folder (the newest 30 are kept);
+5. sets `TORALANE_VERSION` in the server's `.env` to the tag, pulls the image and restarts, waiting until the app is healthy.
 
 Pre-releases are built and pushed but not deployed. The deploy job needs these repository settings (Settings, Secrets and variables, Actions):
 
@@ -204,6 +208,7 @@ The import is all or nothing and never overwrites: the project key must be free.
 src/core/            Framework-free service layer: the only place authorisation and validation happen
   operations/        One definition per operation: Zod input, access level, MCP hints, handler
   access.ts          Role and grant resolution
+  release-notes.json What changed in each version, newest first: the app's version and its "What's new"
   db/                Kysely client, hand-written migrations, generated table types
 src/server/          Adapters: Better Auth, the REST route table and MCP endpoint (http.ts), process wiring
 src/lib/             The web UI's server functions (api.ts) and client-side actions (mutations.ts)
