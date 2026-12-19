@@ -91,7 +91,9 @@ jobs:
           # Back the database up before the new version migrates it (skipped on the very first deploy).
           if docker compose ps --status running --services 2>/dev/null | grep -qx db; then
             mkdir -p backups
-            docker compose exec -T db pg_dump -U toralane --format=custom toralane > "backups/before-$TAG.dump"
+            # This script arrives on standard input, and `exec` reads standard input: without
+            # </dev/null it swallows every line below and the deploy stops here, reporting success.
+            docker compose exec -T db pg_dump -U toralane --format=custom toralane </dev/null > "backups/before-$TAG.dump"
             ls -1t backups/*.dump | tail -n +31 | xargs -r rm --
           fi
           # Pin the version in .env so a restart keeps running this release.
@@ -104,3 +106,10 @@ jobs:
           docker compose up -d --wait --wait-timeout 180
           docker image prune -f
           REMOTE
+          # Don't take the script's word for it: ask the server what is running now.
+          running=$(ssh $ssh_opts "$USER_NAME@$HOST" "cd '$DEPLOY_PATH' && docker compose ps app --format '{{.Image}}'" </dev/null)
+          if [ "$running" != "$IMAGE:$TAG" ]; then
+            echo "::error::The server runs '$running', not $IMAGE:$TAG. The deploy did not finish."
+            exit 1
+          fi
+          echo "The server runs $running."
