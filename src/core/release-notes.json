@@ -12,6 +12,7 @@
       "You can change your own display name and email on the Account page. Changing the email asks for your password and signs your other browsers out.",
       "Admins can change any account's name and email on its page under People, so a mistyped address can be corrected. A new email signs that person out, and their password stays the same. Agents with the admin role can do the same with the update_account action of manage_access.",
       "Search results have page links: first, previous, next and last page, and a box to go straight to a page by its number. The results line says how many tasks match and which page you are on.",
+      "For NVDA users: the add task fields under the board's columns are no longer stops in the landmark list, so the D key goes straight to the task panel.",
       "For agents, search_tasks now returns total and pages, and takes a page number instead of a cursor to jump to a page."
     ]
   },

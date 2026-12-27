@@ -39,6 +39,8 @@ test.describe('board', () => {
   test('typing a title under a column adds a task there', async ({ page, project }) => {
     await page.goto(`/p/${project.key}`);
     const box = page.getByLabel('Add a task to Todo');
+    // Not in a form: NVDA lists every form with the landmarks, one stop per column on the way to the task panel.
+    expect(await box.evaluate((el) => el.closest('form') === null)).toBe(true);
     await box.fill('Buy milk');
     await box.press('Enter');
     await expect(announcement(page)).toHaveText(`Created ${project.key}-1 in Todo.`);

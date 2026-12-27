@@ -65,9 +65,12 @@ function Column(props: {
   );
   const over = () => props.column.wip_limit !== null && props.total > props.column.wip_limit;
   const shown = () => (props.filtering ? `${props.column.tasks.length} shown` : '');
-  const submit = async (e: SubmitEvent) => {
+  // Enter in the box adds the task. There is no <form> around it on purpose: NVDA lists every
+  // form with the landmarks, which put one stop per column between the reader and the task panel.
+  const submit = async (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault();
-    const input = (e.currentTarget as HTMLFormElement).elements.namedItem('title') as HTMLInputElement;
+    const input = e.currentTarget as HTMLInputElement;
     const title = input.value.trim();
     if (title && (await props.onAdd(title))) input.value = '';
   };
@@ -119,7 +122,7 @@ function Column(props: {
         class="pointer-events-none relative -mt-6 h-6 shrink-0 rounded-b-lg bg-linear-to-t from-lane to-transparent"
       />
       <Show when={props.canWrite}>
-        <form class="px-2 pb-2" onSubmit={submit}>
+        <div class="px-2 pb-2">
           <label class="sr-only" for={addBoxId(props.column.name)}>
             Add a task to {props.column.name}
           </label>
@@ -130,8 +133,10 @@ function Column(props: {
             maxlength="200"
             placeholder="+ Add a task"
             autocomplete="off"
+            enterkeyhint="done"
+            onKeyDown={submit}
           />
-        </form>
+        </div>
       </Show>
     </section>
   );
