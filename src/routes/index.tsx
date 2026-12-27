@@ -1,11 +1,13 @@
 import { Dialog } from '@kobalte/core/dialog';
 import { Title } from '@solidjs/meta';
-import { useNavigate, type RouteDefinition } from '@solidjs/router';
+import { useNavigate, useSearchParams, type RouteDefinition } from '@solidjs/router';
 import { For, Show, createMemo, createSignal, onFlush } from 'solid-js';
 
 import { useReport } from '../components/announcer';
+import { LiveSearch } from '../components/LiveSearch';
 import { getArchivedProjects, getProjects, getSession } from '../lib/api';
 import { createProject, manageProject } from '../lib/mutations';
+import { matchesProject, showingProjects } from '../lib/projects';
 
 export const route = {
   preload: () => {
@@ -81,15 +83,22 @@ function NewProject() {
 export default function Projects() {
   const session = createMemo(() => getSession());
   const result = createMemo(() => getProjects());
-  const projects = () => {
+  const allProjects = () => {
     const r = result();
     return r?.ok ? r.data.projects : [];
   };
   const archivedResult = createMemo(() => getArchivedProjects());
-  const archived = () => {
+  const allArchived = () => {
     const r = archivedResult();
     return r?.ok ? r.data.projects : [];
   };
+  // The search is in the address (`?text=web`) and is applied here, to both lists.
+  const [params, setParams] = useSearchParams();
+  const text = () => (typeof params.text === 'string' && params.text.trim() ? params.text.trim() : undefined);
+  const projects = createMemo(() => allProjects().filter((p) => matchesProject(p, text())));
+  const archived = createMemo(() => allArchived().filter((p) => matchesProject(p, text())));
+  const found = () =>
+    showingProjects(projects().length + archived().length, allProjects().length + allArchived().length, text() !== undefined);
   const report = useReport();
   const restore = async (key: string, name: string) => {
     if (!(await report(manageProject({ action: 'restore_project', project: key }), `Project ${name} restored.`))) return;
@@ -107,16 +116,32 @@ export default function Projects() {
           <NewProject />
         </Show>
       </div>
-      <ul class="mt-6 grid gap-3 sm:grid-cols-2">
+      <div class="mt-4 text-sm">
+        <LiveSearch
+          id="project-search"
+          label="Search projects"
+          value={text()}
+          // Replacing, so that Back leaves the page instead of undoing the typing a letter at a time.
+          onSearch={(next) => setParams({ text: next }, { replace: true })}
+          result={found}
+        />
+        <Show when={text()}>
+          <p class="mt-2 text-muted">{found()}</p>
+        </Show>
+      </div>
+      <ul class="mt-4 grid gap-3 sm:grid-cols-2">
         <For
           each={projects()}
           keyed={(p) => p.key}
           fallback={
-            <li class="text-muted">
-              {session().me?.can.create_projects
-                ? 'No projects yet. Create the first one.'
-                : 'You have no project access yet. Ask an admin for a grant.'}
-            </li>
+            // While searching, the line above says that nothing matches.
+            <Show when={!text()}>
+              <li class="text-muted">
+                {session().me?.can.create_projects
+                  ? 'No projects yet. Create the first one.'
+                  : 'You have no project access yet. Ask an admin for a grant.'}
+              </li>
+            </Show>
           }
         >
           {(p) => (

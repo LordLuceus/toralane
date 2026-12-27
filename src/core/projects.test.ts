@@ -68,6 +68,37 @@ describe('projects', () => {
     await expectError(w.run(w.manager, 'manage_project', { action: 'create_project', key: 'WEB', name: 'Again' }), 'conflict');
   });
 
+  it('list_projects finds projects by words in the name or the key', async () => {
+    for (const [key, name] of [
+      ['OPS', 'Operations'],
+      ['APP', 'Mobile app'],
+      ['SITE', 'Web shop 100%'],
+    ]) {
+      await w.run(w.manager, 'manage_project', { action: 'create_project', key, name });
+    }
+    const find = async (text: string, extra = {}) =>
+      (await w.run(w.manager, 'list_projects', { text, ...extra })).projects.map((p: any) => p.key);
+    expect(await find('web')).toEqual(['SITE', 'WEB']);
+    expect(await find('  OPERA ')).toEqual(['OPS']);
+    expect(await find('app')).toEqual(['APP']);
+    // Every word, each in the name or the key.
+    expect(await find('shop site')).toEqual(['SITE']);
+    expect(await find('shop mobile')).toEqual([]);
+    // Not the description, and no wildcards.
+    await w.run(w.manager, 'manage_project', { action: 'update_project', project: 'OPS', description: 'Runs the website' });
+    expect(await find('runs')).toEqual([]);
+    expect(await find('%')).toEqual(['SITE']);
+    expect(await find('_')).toEqual([]);
+    expect(await find('   ')).toHaveLength(4);
+    // Archived projects, for those who may see them.
+    await w.run(w.manager, 'manage_project', { action: 'archive_project', project: 'APP' });
+    expect(await find('app')).toEqual([]);
+    expect(await find('app', { include_archived: true })).toEqual(['APP']);
+    // Only among the projects the caller can see.
+    expect((await w.run(w.writer, 'list_projects', { text: 'o' })).projects.map((p: any) => p.key)).toEqual([]);
+    expect((await w.run(w.writer, 'list_projects', { text: 'site' })).projects.map((p: any) => p.key)).toEqual(['WEB']);
+  });
+
   it('list_projects paginates with a cursor', async () => {
     for (const key of ['AA', 'BB', 'CC']) {
       await w.run(w.manager, 'manage_project', { action: 'create_project', key, name: key });

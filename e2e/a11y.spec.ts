@@ -8,6 +8,10 @@ import { ACCOUNTS, expect, makePerson, notYetShownWhatsNew, rest, signInQuietly,
 /** Every page, in a state with something on it. */
 const pages: Record<string, (page: Page, project: Project, task: string) => Promise<unknown>> = {
   projects: (page) => page.goto('/'),
+  'projects, searching': async (page, project) => {
+    await page.goto(`/?text=${project.key}`);
+    await expect(page.getByText(/^Showing 1 of/)).toBeVisible();
+  },
   board: (page, project) => page.goto(`/p/${project.key}`),
   'board with a task open': async (page, project, task) => {
     await page.goto(`/p/${project.key}?task=${task}`);

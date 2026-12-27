@@ -93,11 +93,13 @@ export async function projectDetail(ctx: Ctx, project: ProjectRow) {
 export const listProjects = defineOperation({
   name: 'list_projects',
   title: 'List projects',
-  description: 'List the projects you can access, with your access level on each.',
+  description:
+    'List the projects you can access, with your access level on each. `text` narrows the list to projects whose name or key holds every word.',
   access: 'read',
   hints: READ,
   mcp: true,
   input: z.strictObject({
+    text: z.string().max(200).optional().describe('Words that must all be in the project name or key, in any case'),
     include_archived: z.boolean().default(false).describe('Managers and admins: also list archived projects, which can be restored'),
     ...pageInput,
   }),
@@ -114,6 +116,10 @@ export const listProjects = defineOperation({
     if (!input.include_archived || roleAccess(account.role) === 'none') q = q.where('p.archived_at', 'is', null);
     if (roleAccess(account.role) === 'none') q = q.where('g.level', 'is not', null);
     if (after) q = q.where('p.key', '>', after);
+    // The same rule as the Projects page's search box (`matchesProject` in src/lib/projects.ts).
+    for (const word of (input.text ?? '').toLowerCase().split(/\s+/).filter(Boolean)) {
+      q = q.where(sql<boolean>`(strpos(lower(p.name), ${word}) > 0 or strpos(lower(p.key), ${word}) > 0)`);
+    }
     const rows = await q.execute();
     const page = rows.slice(0, input.limit);
     return {

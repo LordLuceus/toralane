@@ -2,11 +2,12 @@
 // narrows the tasks as it is typed in; assignee, label, priority and blocked state are in a native disclosure, closed until filters are wanted or in use, so the way from the page heading
 // to the board stays short for keyboard and screen reader users.
 import { useSearchParams } from '@solidjs/router';
-import { For, createSignal, onCleanup, onSettled } from 'solid-js';
+import { For, createSignal, onSettled } from 'solid-js';
 
 import { FILTER_FIELDS, activeFilters, panelFilters, showing, type TaskFilters } from '../../lib/filters';
 import { PRIORITIES, type BoardData } from '../../lib/types';
 import { useAnnounce } from '../announcer';
+import { LiveSearch } from '../LiveSearch';
 import { PRIORITY_LABEL } from './TaskCard';
 
 /** Where focus goes when the card it was on has been filtered away. */
@@ -21,51 +22,19 @@ interface FilterProps {
   count: (filters: TaskFilters) => { shown: number; total: number };
 }
 
-/** How long typing must pause before the result is announced: one phrase, not one per key. */
-const PAUSE = 600;
-
 export function SearchBox(props: Pick<FilterProps, 'filters' | 'count'>) {
-  const announce = useAnnounce();
   const [, setParams] = useSearchParams();
-  // While the box has focus it shows what was typed, not the address: the address holds the text
-  // trimmed, and following it would take away the space between two words as it is typed.
-  const [draft, setDraft] = createSignal<string>();
-  let pause: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(pause));
-
-  const search = (value: string) => {
-    setDraft(value);
-    const text = value.trim() || undefined;
-    if (text === props.filters.text) return;
-    // Replacing, so that Back leaves the board instead of undoing the typing a letter at a time.
-    setParams({ text, key: undefined }, { replace: true });
-    clearTimeout(pause);
-    pause = setTimeout(() => {
-      const next = { ...props.filters };
-      const { shown, total } = props.count(next);
-      announce(showing(shown, total, activeFilters(next) > 0));
-    }, PAUSE);
-  };
-
   return (
     <div class="px-4 pt-2 text-sm">
-      <label class="label" for="board-search">
-        Search tasks
-      </label>
-      <input
-        class="field max-w-sm"
+      <LiveSearch
         id="board-search"
-        type="search"
-        maxlength="200"
-        autocomplete="off"
-        value={draft() ?? props.filters.text ?? ''}
-        onFocus={(e) => setDraft(e.currentTarget.value)}
-        onBlur={() => setDraft(undefined)}
-        onInput={(e) => search(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape' || !e.currentTarget.value) return;
-          e.preventDefault();
-          search('');
+        label="Search tasks"
+        value={props.filters.text}
+        // Replacing, so that Back leaves the board instead of undoing the typing a letter at a time.
+        onSearch={(text) => setParams({ text, key: undefined }, { replace: true })}
+        result={() => {
+          const { shown, total } = props.count(props.filters);
+          return showing(shown, total, activeFilters(props.filters) > 0);
         }}
       />
     </div>

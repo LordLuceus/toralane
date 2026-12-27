@@ -129,6 +129,12 @@ describe('REST API', () => {
     expect((await api('reader', 'GET', '/tasks?project=WEB')).body.tasks.map((t: any) => t.id)).toEqual(['WEB-2']);
   });
 
+  it('GET /projects takes text from the query string', async () => {
+    await api('manager', 'POST', '/projects', { key: 'OPS', name: 'Operations' });
+    expect((await api('manager', 'GET', '/projects?text=opera')).body.projects.map((p: any) => p.key)).toEqual(['OPS']);
+    expect((await api('manager', 'GET', '/projects')).body.projects).toHaveLength(2);
+  });
+
   it('archives and restores a project', async () => {
     expect((await api('manager', 'DELETE', '/projects/WEB')).status).toBe(200);
     expect((await api('manager', 'GET', '/projects')).body.projects).toEqual([]);

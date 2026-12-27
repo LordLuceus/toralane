@@ -96,7 +96,7 @@ TORALANE_URL=https://your-host TORALANE_TOKEN=toralane_pat_... node scripts/mcp-
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /whoami`                                                         | `whoami`                                                                                                                         |
 | `GET /release-notes`                                                  | `get_release_notes`: the running version and what changed in each (`?since=0.1.0` for newer ones only)                           |
-| `GET /projects`, `POST /projects`                                     | `list_projects`, create project                                                                                                  |
+| `GET /projects`, `POST /projects`                                     | `list_projects` (`text` in the query string), create project                                                                     |
 | `GET`, `PATCH`, `DELETE /projects/:project`                           | `get_project`, update, archive                                                                                                   |
 | `POST /projects/:project/restore`                                     | Restore an archived project (`GET /projects?include_archived=true` lists them)                                                   |
 | `GET /projects/:project/board`                                        | Whole board in one read                                                                                                          |
