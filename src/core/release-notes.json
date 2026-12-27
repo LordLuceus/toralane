@@ -3,6 +3,9 @@
     "version": "0.3.0",
     "date": "2026-12-27",
     "changes": [
+      "You can change several tasks at once. On a project's board and list, each task has a Select checkbox, each column has Select all, and the list has one checkbox for all rows. Once a task is selected, a section headed with the number selected lets you assign them, set the priority, add or remove a label, set or clear the due date, move them to a column, or archive them.",
+      "After a change to several tasks, one message says how many were changed. Tasks that could not be changed are listed with the reason and stay selected.",
+      "For agents, update_task, move_task and archive_task take tasks, a list of task ids, in place of task, and answer with a result for each task. update_task also takes add_labels and remove_labels, which leave a task's other labels alone.",
       "A project's board and list have a Search tasks box that is always there. Typing in it narrows the tasks to those with every word in the title, with no button to press, and Escape empties it. A task key or number, such as WEB-12 or 12, finds that task. It replaces the Words in the title and Task key fields of the Filters panel.",
       "When no task matches the search or the filters, the board says No tasks match.",
       "A task id written in a description or comment, such as WEB-142, is now a link to that task, and the task it names shows a Mentioned in list of the tasks that name it. This works for text that is already there. Agents get the same from get_task as references and mentioned_in.",

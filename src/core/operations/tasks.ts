@@ -165,7 +165,7 @@ async function resolveAssignee(ctx: Ctx, username: string, project: { id: string
   return account.id;
 }
 
-async function setLabels(ctx: Ctx, taskUuid: string, project: { id: string; key: string }, names: string[]) {
+async function findLabels(ctx: Ctx, project: { id: string; key: string }, names: string[]) {
   const unique = [...new Set(names.map((n) => n.toLowerCase()))];
   const found = unique.length
     ? await ctx.db.selectFrom('label').select(['id', 'name']).where('project_id', '=', project.id).where('name', 'in', unique).execute()
@@ -176,11 +176,40 @@ async function setLabels(ctx: Ctx, taskUuid: string, project: { id: string; key:
       `labels: ${unique.length - found.length} of the given labels don't exist in ${project.key}. Call get_project to see its labels.`,
     );
   }
+  return found;
+}
+
+async function setLabels(ctx: Ctx, taskUuid: string, project: { id: string; key: string }, names: string[]) {
+  const found = await findLabels(ctx, project, names);
   await ctx.db.deleteFrom('task_label').where('task_id', '=', taskUuid).execute();
   if (found.length) {
     await ctx.db
       .insertInto('task_label')
       .values(found.map((l) => ({ task_id: taskUuid, label_id: l.id })))
+      .execute();
+  }
+}
+
+/** Adds and removes single labels; the task's other labels stay. */
+async function changeLabels(ctx: Ctx, taskUuid: string, project: { id: string; key: string }, add: string[], remove: string[]) {
+  const adding = await findLabels(ctx, project, add);
+  const removing = await findLabels(ctx, project, remove);
+  if (adding.length) {
+    await ctx.db
+      .insertInto('task_label')
+      .values(adding.map((l) => ({ task_id: taskUuid, label_id: l.id })))
+      .onConflict((oc) => oc.doNothing())
+      .execute();
+  }
+  if (removing.length) {
+    await ctx.db
+      .deleteFrom('task_label')
+      .where('task_id', '=', taskUuid)
+      .where(
+        'label_id',
+        'in',
+        removing.map((l) => l.id),
+      )
       .execute();
   }
 }
@@ -263,6 +292,53 @@ const needsReason = () =>
     'validation_failed',
     'blocked_reason: required when moving a task into a `blocked` column. Say why the task is stalled.',
   );
+
+// --- Several tasks in one call --------------------------------------------------
+
+const tasksInput = z
+  .array(taskIdInput)
+  .min(1)
+  .describe(
+    'Several task ids, in place of `task`: each is changed by the same rules as on its own, the ones that can be are, ' +
+      'and the answer is `results` (one per task, with `ok`, and `error` and `message` for a task that was refused), `changed` and `failed`',
+  );
+const oneTask = taskIdInput.optional().describe('Task id, e.g. WEB-142. Pass this or `tasks`');
+
+type TaskResult = { id: string; ok: true; task: TaskSummary } | { id: string; ok: false; error: string; message: string };
+
+/** What the caller named: one task, or a list with the repeats taken out. */
+function targets(input: { task?: string; tasks?: string[]; expected_version?: number }): { one: string } | { several: string[] } {
+  if ((input.task === undefined) === (input.tasks === undefined)) {
+    throw new ToralaneError('validation_failed', 'Pass task or tasks, not both: `task` for one task, `tasks` for several.');
+  }
+  if (input.task !== undefined) return { one: input.task };
+  if (input.expected_version !== undefined) {
+    throw new ToralaneError('validation_failed', 'expected_version: only for one task. Leave it out with `tasks`.');
+  }
+  return { several: [...new Set(input.tasks)] };
+}
+
+/**
+ * Runs `one` for each task. A task that is refused is put back as it was and reported, and the
+ * rest still go through: each has a savepoint of its own inside the operation's transaction.
+ */
+async function forEach(ctx: Ctx, ids: string[], one: (id: string) => Promise<TaskSummary>) {
+  const results: TaskResult[] = [];
+  for (const id of ids) {
+    await sql`savepoint one_task`.execute(ctx.db);
+    try {
+      const task = await one(id);
+      await sql`release savepoint one_task`.execute(ctx.db);
+      results.push({ id, ok: true, task });
+    } catch (e) {
+      await sql`rollback to savepoint one_task`.execute(ctx.db);
+      if (!(e instanceof ToralaneError)) throw e;
+      results.push({ id, ok: false, error: e.code, message: e.message });
+    }
+  }
+  const changed = results.filter((r) => r.ok).length;
+  return { results, changed, failed: results.length - changed };
+}
 
 // --- Operations -----------------------------------------------------------------
 
@@ -370,49 +446,111 @@ export const getTask = defineOperation({
   },
 });
 
+const updateInput = z.strictObject({
+  task: oneTask,
+  tasks: tasksInput.optional(),
+  title: title.optional(),
+  description: description.optional(),
+  assignee: z.string().nullable().optional().describe('Username, or null to unassign'),
+  labels: labels.optional().describe('Label names from the project: replaces the whole set'),
+  add_labels: labels.optional().describe('Labels to add; the others stay'),
+  remove_labels: labels.optional().describe('Labels to take off; the others stay'),
+  priority: priority.optional(),
+  due_date: dateInput.nullable().optional(),
+  expected_version: z.number().int().optional().describe('Reject with `conflict` unless the task is at this version. One task only'),
+});
+
+async function updateOne(ctx: Ctx, id: string, input: z.output<typeof updateInput>): Promise<TaskSummary> {
+  const { task } = await requireTask(ctx, id, 'write', 'Editing tasks');
+  assertEditable(task, input.expected_version);
+  const project = { id: task.project_id, key: task.project };
+  const assigneeId =
+    input.assignee === undefined ? undefined : input.assignee === null ? null : await resolveAssignee(ctx, input.assignee, project);
+  if (input.labels) await setLabels(ctx, task.uuid, project, input.labels);
+  if (input.add_labels || input.remove_labels) {
+    await changeLabels(ctx, task.uuid, project, input.add_labels ?? [], input.remove_labels ?? []);
+  }
+  await ctx.db
+    .updateTable('task')
+    .set({
+      ...(input.title === undefined ? {} : { title: input.title }),
+      ...(input.description === undefined ? {} : { description: input.description }),
+      ...(assigneeId === undefined ? {} : { assignee_id: assigneeId }),
+      ...(input.priority === undefined ? {} : { priority: input.priority }),
+      ...(input.due_date === undefined ? {} : { due_date: input.due_date }),
+      version: sql`version + 1`,
+      updated_at: sql`clock_timestamp()`,
+    })
+    .where('id', '=', task.uuid)
+    .execute();
+  if (input.description !== undefined) await syncReferences(ctx.db, sql`t.id = ${task.uuid}`);
+  return summary(await reload(ctx, task.uuid));
+}
+
 export const updateTask = defineOperation({
   name: 'update_task',
   title: 'Update task',
   description:
-    'Patch a task: title, description, assignee, labels (replaces the whole set), priority or due date. ' +
-    'Only the fields you pass change; pass null to clear assignee or due_date. Use move_task to change column.',
+    'Patch a task: title, description, assignee, labels, priority or due date. ' +
+    'Only the fields you pass change; pass null to clear assignee or due_date. `labels` replaces the whole set; ' +
+    '`add_labels` and `remove_labels` change single labels and leave the rest. Use move_task to change column. ' +
+    'To give several tasks the same patch in one call, pass `tasks` in place of `task`.',
   access: 'write',
   hints: { readOnly: false, destructive: false, idempotent: true },
   mcp: true,
-  input: z.strictObject({
-    task: taskIdInput,
-    title: title.optional(),
-    description: description.optional(),
-    assignee: z.string().nullable().optional().describe('Username, or null to unassign'),
-    labels: labels.optional(),
-    priority: priority.optional(),
-    due_date: dateInput.nullable().optional(),
-    expected_version: z.number().int().optional().describe('Reject with `conflict` unless the task is at this version'),
-  }),
+  input: updateInput,
   async handler(ctx, input) {
-    const { task } = await requireTask(ctx, input.task, 'write', 'Editing tasks');
-    assertEditable(task, input.expected_version);
-    const project = { id: task.project_id, key: task.project };
-    const assigneeId =
-      input.assignee === undefined ? undefined : input.assignee === null ? null : await resolveAssignee(ctx, input.assignee, project);
-    if (input.labels) await setLabels(ctx, task.uuid, project, input.labels);
-    await ctx.db
-      .updateTable('task')
-      .set({
-        ...(input.title === undefined ? {} : { title: input.title }),
-        ...(input.description === undefined ? {} : { description: input.description }),
-        ...(assigneeId === undefined ? {} : { assignee_id: assigneeId }),
-        ...(input.priority === undefined ? {} : { priority: input.priority }),
-        ...(input.due_date === undefined ? {} : { due_date: input.due_date }),
-        version: sql`version + 1`,
-        updated_at: sql`clock_timestamp()`,
-      })
-      .where('id', '=', task.uuid)
-      .execute();
-    if (input.description !== undefined) await syncReferences(ctx.db, sql`t.id = ${task.uuid}`);
-    return { task: summary(await reload(ctx, task.uuid)), warnings: [] as string[] };
+    if (input.labels && (input.add_labels || input.remove_labels)) {
+      throw new ToralaneError(
+        'validation_failed',
+        'labels: replaces the whole set, so it cannot be combined with add_labels or remove_labels.',
+      );
+    }
+    const target = targets(input);
+    if ('one' in target) return { task: await updateOne(ctx, target.one, input), warnings: [] as string[] };
+    return { ...(await forEach(ctx, target.several, (id) => updateOne(ctx, id, input))), warnings: [] as string[] };
   },
 });
+
+const moveInput = z.strictObject({
+  task: oneTask,
+  tasks: tasksInput.optional(),
+  column: z.string().min(1).describe('Column name or category'),
+  position: z.enum(['top', 'bottom']).optional(),
+  before: taskIdInput.optional().describe('Place directly above this task'),
+  after: taskIdInput.optional().describe('Place directly below this task'),
+  blocked_reason: blockedReason.optional(),
+  expected_version: z.number().int().optional().describe('Reject with `conflict` unless the task is at this version. One task only'),
+});
+
+/** `follow` is the task moved just before this one in the same call: this one goes directly below it. */
+async function moveOne(ctx: Ctx, id: string, input: z.output<typeof moveInput>, follow?: (column: ColumnRow) => string | undefined) {
+  const { task } = await requireTask(ctx, id, 'write', 'Moving tasks');
+  assertEditable(task, input.expected_version);
+  const columns = await listColumns(ctx.db, task.project_id);
+  const column = resolveColumn(columns, input.column, task.project);
+  const entering = column.id !== task.column_id;
+  const placed = Boolean(input.position || input.before || input.after);
+  if (column.category === 'blocked' && entering && !input.blocked_reason) throw needsReason();
+  if (!entering && !placed && !input.blocked_reason) {
+    return { task: summary(task), column, entered: false, placed: false }; // already there
+  }
+  const previous = follow?.(column);
+  const place = previous ? { after: previous } : { position: input.position, before: input.before, after: input.after };
+  const position = entering || placed ? await rankIn(ctx, column, task.uuid, place, task.project) : task.position;
+  await ctx.db
+    .updateTable('task')
+    .set({
+      column_id: column.id,
+      position,
+      blocked_reason: column.category === 'blocked' ? (input.blocked_reason ?? task.blocked_reason) : null,
+      version: sql`version + 1`,
+      updated_at: sql`clock_timestamp()`,
+    })
+    .where('id', '=', task.uuid)
+    .execute();
+  return { task: summary(await reload(ctx, task.uuid)), column, entered: entering, placed: entering || placed };
+}
 
 export const moveTask = defineOperation({
   name: 'move_task',
@@ -420,70 +558,60 @@ export const moveTask = defineOperation({
   description:
     'Move a task to a column, given by name or by category (backlog, ready, active, blocked, review, done, cancelled), ' +
     'and optionally place it: `position` top or bottom (default bottom; top in a done column, so the most recently finished task is first), or `before`/`after` another task in that column. ' +
-    'Submitting for review, approving and sending back are all moves: to a review, done or active column.',
+    'Submitting for review, approving and sending back are all moves: to a review, done or active column. ' +
+    'To move several tasks in one call, pass `tasks` in place of `task`: they land together at that place, in the order given.',
   access: 'write',
   hints: { readOnly: false, destructive: false, idempotent: true },
   mcp: true,
-  input: z.strictObject({
-    task: taskIdInput,
-    column: z.string().min(1).describe('Column name or category'),
-    position: z.enum(['top', 'bottom']).optional(),
-    before: taskIdInput.optional().describe('Place directly above this task'),
-    after: taskIdInput.optional().describe('Place directly below this task'),
-    blocked_reason: blockedReason.optional(),
-    expected_version: z.number().int().optional().describe('Reject with `conflict` unless the task is at this version'),
-  }),
+  input: moveInput,
   async handler(ctx, input) {
-    const { task } = await requireTask(ctx, input.task, 'write', 'Moving tasks');
-    assertEditable(task, input.expected_version);
-    const columns = await listColumns(ctx.db, task.project_id);
-    const column = resolveColumn(columns, input.column, task.project);
-    const entering = column.id !== task.column_id;
-    const placed = Boolean(input.position || input.before || input.after);
-    if (column.category === 'blocked' && entering && !input.blocked_reason) throw needsReason();
-    if (!entering && !placed && !input.blocked_reason) {
-      return { task: summary(task), warnings: [] as string[] }; // already there
+    const target = targets(input);
+    if ('one' in target) {
+      const moved = await moveOne(ctx, target.one, input);
+      return { task: moved.task, warnings: moved.entered ? await wipWarnings(ctx, moved.column) : [] };
     }
-    const position =
-      entering || placed
-        ? await rankIn(ctx, column, task.uuid, { position: input.position, before: input.before, after: input.after }, task.project)
-        : task.position;
-    await ctx.db
-      .updateTable('task')
-      .set({
-        column_id: column.id,
-        position,
-        blocked_reason: column.category === 'blocked' ? (input.blocked_reason ?? task.blocked_reason) : null,
-        version: sql`version + 1`,
-        updated_at: sql`clock_timestamp()`,
-      })
-      .where('id', '=', task.uuid)
-      .execute();
-    return {
-      task: summary(await reload(ctx, task.uuid)),
-      warnings: entering ? await wipWarnings(ctx, column) : [],
-    };
+    // The first task takes the place asked for and each one after it goes below the last, so the
+    // tasks stay together and in order wherever they land.
+    const last = new Map<string, string>();
+    const entered = new Map<string, ColumnRow>();
+    const out = await forEach(ctx, target.several, async (id) => {
+      const moved = await moveOne(ctx, id, input, (column) => last.get(column.id));
+      if (moved.placed) last.set(moved.column.id, moved.task.id);
+      if (moved.entered) entered.set(moved.column.id, moved.column);
+      return moved.task;
+    });
+    const warnings: string[] = [];
+    for (const column of entered.values()) warnings.push(...(await wipWarnings(ctx, column)));
+    return { ...out, warnings };
   },
 });
+
+async function archiveOne(ctx: Ctx, id: string): Promise<TaskSummary> {
+  const { task } = await requireTask(ctx, id, 'write', 'Archiving tasks');
+  if (!task.archived_at) {
+    await ctx.db
+      .updateTable('task')
+      .set({ archived_at: new Date(), version: sql`version + 1`, updated_at: sql`clock_timestamp()` })
+      .where('id', '=', task.uuid)
+      .execute();
+  }
+  return summary(await reload(ctx, task.uuid));
+}
 
 export const archiveTask = defineOperation({
   name: 'archive_task',
   title: 'Archive task',
-  description: 'Archive a task. It leaves the board and search but is not deleted: a manager or admin can restore it.',
+  description:
+    'Archive a task. It leaves the board and search but is not deleted: a manager or admin can restore it. ' +
+    'To archive several tasks in one call, pass `tasks` in place of `task`.',
   access: 'write',
   hints: { readOnly: false, destructive: true, idempotent: true },
   mcp: true,
-  input: z.strictObject({ task: taskIdInput }),
+  input: z.strictObject({ task: oneTask, tasks: tasksInput.optional() }),
   async handler(ctx, input) {
-    const { task } = await requireTask(ctx, input.task, 'write', 'Archiving tasks');
-    if (!task.archived_at) {
-      await ctx.db
-        .updateTable('task')
-        .set({ archived_at: new Date(), version: sql`version + 1`, updated_at: sql`clock_timestamp()` })
-        .where('id', '=', task.uuid)
-        .execute();
-    }
-    return { task: summary(await reload(ctx, task.uuid)), warnings: [] as string[] };
+    const target = targets(input);
+    if ('one' in target) return { task: await archiveOne(ctx, target.one), warnings: [] as string[] };
+    return { ...(await forEach(ctx, target.several, (id) => archiveOne(ctx, id))), warnings: [] as string[] };
   },
 });
 

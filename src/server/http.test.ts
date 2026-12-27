@@ -111,6 +111,24 @@ describe('REST API', () => {
     expect((await api('reader', 'GET', '/tasks?project=WEB')).body.tasks).toHaveLength(1);
   });
 
+  it('changes, moves and archives several tasks in one request', async () => {
+    for (const title of ['One', 'Two', 'Three']) await api('writer', 'POST', '/tasks', { project: 'WEB', title });
+    const patched = await api('writer', 'PATCH', '/tasks', { tasks: ['WEB-1', 'WEB-2', 'WEB-9'], assignee: 'wes' });
+    expect(patched.status).toBe(200);
+    expect(patched.body).toMatchObject({ changed: 2, failed: 1 });
+    expect(patched.body.results[0]).toMatchObject({ id: 'WEB-1', ok: true, task: { assignee: 'wes' } });
+    expect(patched.body.results[2]).toMatchObject({ id: 'WEB-9', ok: false, error: 'not_found' });
+
+    const moved = await api('writer', 'POST', '/tasks/move', { tasks: ['WEB-2', 'WEB-1'], column: 'Done' });
+    expect(moved.status).toBe(200);
+    expect(moved.body.results.map((r: any) => r.task.column)).toEqual(['Done', 'Done']);
+
+    const archived = await api('writer', 'POST', '/tasks/archive', { tasks: ['WEB-1', 'WEB-3'] });
+    expect(archived.status).toBe(200);
+    expect(archived.body.changed).toBe(2);
+    expect((await api('reader', 'GET', '/tasks?project=WEB')).body.tasks.map((t: any) => t.id)).toEqual(['WEB-2']);
+  });
+
   it('archives and restores a project', async () => {
     expect((await api('manager', 'DELETE', '/projects/WEB')).status).toBe(200);
     expect((await api('manager', 'GET', '/projects')).body.projects).toEqual([]);
@@ -338,6 +356,25 @@ describe('MCP endpoint', () => {
     const moved = await call(client, 'move_task', { task: 'WEB-1', column: 'Ready for Review' });
     expect(moved.data.task.category).toBe('review');
     expect((await call(client, 'search_tasks', { category: 'review' })).data.tasks).toHaveLength(1);
+  });
+
+  it('update_task, move_task and archive_task take several tasks and answer for each', async () => {
+    const client = await connect('writer');
+    for (const title of ['One', 'Two']) await call(client, 'create_task', { project: 'WEB', title });
+    const tools = (await client.listTools()).tools;
+    for (const name of ['update_task', 'move_task', 'archive_task']) {
+      const schema = tools.find((t) => t.name === name)!.inputSchema as any;
+      expect(schema.properties.tasks.type).toBe('array');
+      expect(schema.required ?? []).not.toContain('task');
+    }
+    const updated = await call(client, 'update_task', { tasks: ['WEB-1', 'WEB-2', 'WEB-7'], priority: 'high' });
+    expect(updated.isError).toBe(false);
+    expect(updated.data).toMatchObject({ changed: 2, failed: 1 });
+    expect(updated.data.results[2]).toMatchObject({ id: 'WEB-7', ok: false, error: 'not_found' });
+    const moved = await call(client, 'move_task', { tasks: ['WEB-2', 'WEB-1'], column: 'done' });
+    expect(moved.data.results.map((r: any) => r.task.column)).toEqual(['Done', 'Done']);
+    expect((await call(client, 'archive_task', { tasks: ['WEB-1', 'WEB-2'] })).data.changed).toBe(2);
+    expect((await call(client, 'update_task', { priority: 'low' })).isError).toBe(true);
   });
 
   it('returns service errors as tool errors with the fixed codes', async () => {

@@ -61,6 +61,26 @@ export type BoardColumn = BoardData['columns'][number];
 export type TaskSummary = BoardColumn['tasks'][number];
 export type TaskDetail = Out<typeof getTask>;
 export type TaskWriteResult = Out<typeof createTask>;
+/** What update_task, move_task and archive_task answer when given several tasks. */
+export interface BulkResult {
+  results: ({ id: string; ok: true; task: TaskSummary } | { id: string; ok: false; error: string; message: string })[];
+  changed: number;
+  failed: number;
+  warnings: string[];
+}
+/** One change for several tasks, as the board's bulk actions make it. */
+export interface BulkChange {
+  tasks: string[];
+  patch?: {
+    assignee?: string | null;
+    priority?: string;
+    add_labels?: string[];
+    remove_labels?: string[];
+    due_date?: string | null;
+  };
+  move?: { column: string; blocked_reason?: string };
+  archive?: boolean;
+}
 export type TokenList = Out<typeof listTokens>;
 export type TokenCreated = Out<typeof createToken>;
 export type Category = BoardColumn['category'];

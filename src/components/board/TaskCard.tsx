@@ -52,7 +52,11 @@ export function TaskCard(props: {
   project: BoardData['project'];
   columns: BoardColumn[];
   manager: DragDropManager | undefined;
+  /** Open in the task panel. */
   selected: boolean;
+  /** Ticked, to be changed together with other tasks. */
+  picked: boolean;
+  onPick: (on: boolean) => void;
   canWrite: boolean;
   dropBefore: boolean;
   onMove: (column: string, place: Placement) => void;
@@ -107,7 +111,16 @@ export function TaskCard(props: {
           </Show>
         </div>
         <Show when={props.canWrite}>
-          <MoveMenu task={props.task} columns={props.columns} onMove={props.onMove} />
+          <div class="flex shrink-0 items-center gap-2">
+            <input
+              type="checkbox"
+              class="size-4 cursor-pointer"
+              aria-label={`Select ${props.task.id}`}
+              checked={props.picked}
+              onChange={(e) => props.onPick(e.currentTarget.checked)}
+            />
+            <MoveMenu task={props.task} columns={props.columns} onMove={props.onMove} />
+          </div>
         </Show>
       </div>
       {/* A list, so screen readers read each chip as its own item instead of one run-together line. */}

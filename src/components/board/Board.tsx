@@ -6,9 +6,11 @@ import { For, Show, action, createEffect, createMemo, createOptimisticStore, cre
 import { moveTask, type Result } from '../../lib/api';
 import { activeFilters, matches, readFilters, showing, type TaskFilters } from '../../lib/filters';
 import { readSort } from '../../lib/list';
+import { selectedText } from '../../lib/bulk';
 import { attempt, createTask } from '../../lib/mutations';
 import type { BoardColumn, BoardData, TaskSummary, TaskWriteResult } from '../../lib/types';
 import { useAnnounce } from '../announcer';
+import { BulkBar } from './BulkBar';
 import { FILTERS_ID, FilterBar, SearchBox } from './FilterBar';
 import { TaskCard, type Placement } from './TaskCard';
 import { LIST_ADD_ID, TaskList } from './TaskList';
@@ -49,6 +51,8 @@ function Column(props: {
   dropAtEnd: boolean;
   children: unknown;
   onAdd: (title: string) => Promise<boolean>;
+  /** Selects every task of the column that shows. */
+  onPickAll: () => void;
 }) {
   let list!: HTMLOListElement;
   createEffect(
@@ -95,6 +99,13 @@ function Column(props: {
           </span>
         </p>
       </header>
+      <Show when={props.canWrite && props.column.tasks.length}>
+        <p class="px-3 pb-1 text-xs">
+          <button type="button" class="cursor-pointer text-accent underline" onClick={() => props.onPickAll()}>
+            Select all
+          </button>
+        </p>
+      </Show>
       <ol ref={list} class="flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pt-1 pb-6">
         {props.children as never}
         <Show when={props.dropAtEnd}>
@@ -165,6 +176,63 @@ export function Board(props: { data: BoardData; selected: string | undefined; vi
     !filtering() || matches(task, filters())
       ? []
       : [was === 'new' ? "It doesn't match the filters, so it is hidden." : 'It no longer matches the filters, so it is hidden.'];
+
+  // --- Selecting tasks, to change several at once. Only tasks that show can be selected, and one
+  // the filters hide leaves the selection for good.
+  const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set());
+  const shownIds = createMemo(() => visible().flatMap((c) => c.tasks.map((t) => t.id)));
+  /** In the order of the board, whatever order they were ticked in. */
+  const pickedIds = createMemo(() => shownIds().filter((id) => picked().has(id)));
+  // One phrase once the ticking pauses, not one per checkbox.
+  let countPause: ReturnType<typeof setTimeout> | undefined;
+  const sayCount = () => {
+    clearTimeout(countPause);
+    countPause = setTimeout(() => announce(`${selectedText(pickedIds().length)}.`), 500);
+  };
+  const pick = (ids: string[], on: boolean) => {
+    setPicked((now) => {
+      const next = new Set(now);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+    sayCount();
+  };
+  let filtersBefore = '';
+  createEffect(
+    () => [shownIds(), JSON.stringify(filters())] as const,
+    ([ids, filtersNow]) => {
+      const shown = new Set(ids);
+      let dropped = false;
+      setPicked((now) => {
+        const keep = [...now].filter((id) => shown.has(id));
+        dropped = keep.length !== now.size;
+        return dropped ? new Set(keep) : now;
+      });
+      // Said when it was the filters that took tasks out of the selection. A task that went
+      // because it was archived or changed has had its own announcement.
+      if (dropped && filtersNow !== filtersBefore) sayCount();
+      filtersBefore = filtersNow;
+    },
+  );
+  // When the last selected task goes, the actions go with it, and with them whatever had focus:
+  // it returns to the board, on the first task that was selected, or to the filters if that is gone.
+  let firstPicked: string | undefined;
+  createEffect(
+    () => pickedIds(),
+    (ids) => {
+      if (ids.length) return void (firstPicked = ids[0]);
+      const id = firstPicked;
+      firstPicked = undefined;
+      if (!id) return;
+      setTimeout(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        (document.querySelector<HTMLElement>(`[data-card-link="${id}"]`) ?? document.getElementById(FILTERS_ID))?.focus();
+      }, 60);
+    },
+  );
 
   const [reasonFor, setReasonFor] = createSignal<PendingMove | PendingAdd | null>(null);
   const [drop, setDrop] = createSignal<{ column: string; before: string | null } | null>(null);
@@ -251,7 +319,7 @@ export function Board(props: { data: BoardData; selected: string | undefined; vi
         // Cards drag from anywhere, including the title link (a click without
         // movement still opens the task); only the Move button is excluded.
         PointerSensor.configure({
-          preventActivation: (event) => event.target instanceof Element && event.target.closest('button') !== null,
+          preventActivation: (event) => event.target instanceof Element && event.target.closest('button, input') !== null,
         }),
       ],
       plugins: defaultPreset.plugins.filter((p) => p !== Accessibility),
@@ -382,8 +450,20 @@ export function Board(props: { data: BoardData; selected: string | undefined; vi
       <Show when={filtering()}>
         <p class="px-4 pt-2 text-sm text-muted">{showing(count(filters()).shown, count(filters()).total, true)}</p>
       </Show>
+      <Show when={canWrite()}>
+        <BulkBar
+          project={props.data.project}
+          columns={columns}
+          picked={pickedIds()}
+          onClear={() => pick(pickedIds(), false)}
+          onAct={() => clearTimeout(countPause)}
+          onDone={(done) => setPicked((now) => new Set([...now].filter((id) => !done.includes(id))))}
+        />
+      </Show>
       <Show when={props.view === 'list'}>
         <TaskList
+          picked={picked()}
+          onPick={pick}
           project={props.data.project}
           columns={visible()}
           allColumns={columns}
@@ -414,6 +494,12 @@ export function Board(props: { data: BoardData; selected: string | undefined; vi
                 canWrite={canWrite()}
                 dropAtEnd={drop()?.column === column().name && drop()?.before === null}
                 onAdd={(title) => addTask(column().name, title)}
+                onPickAll={() =>
+                  pick(
+                    column().tasks.map((t) => t.id),
+                    true,
+                  )
+                }
               >
                 {/* Keyed by id: when the server's answer replaces the optimistic list, each card keeps
                   its element, and with it the keyboard focus. */}
@@ -425,6 +511,8 @@ export function Board(props: { data: BoardData; selected: string | undefined; vi
                       columns={visible()}
                       manager={manager()}
                       selected={props.selected === task().id}
+                      picked={picked().has(task().id)}
+                      onPick={(on) => pick([task().id], on)}
                       canWrite={canWrite()}
                       dropBefore={drop()?.before === task().id}
                       onMove={(col, place) => {

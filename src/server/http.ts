@@ -110,6 +110,10 @@ const ROUTES: Route[] = [
 
   { method: 'GET', path: '/tasks', op: 'search_tasks', input: ({ query }) => query },
   { method: 'POST', path: '/tasks', op: 'create_task', status: 201, input: body() },
+  // Several tasks at once: the body names them in `tasks`.
+  { method: 'PATCH', path: '/tasks', op: 'update_task', input: body() },
+  { method: 'POST', path: '/tasks/move', op: 'move_task', input: body() },
+  { method: 'POST', path: '/tasks/archive', op: 'archive_task', input: body() },
   { method: 'GET', path: '/tasks/:task', op: 'get_task', input: ({ params }) => params },
   { method: 'PATCH', path: '/tasks/:task', op: 'update_task', input: body((p) => p) },
   { method: 'DELETE', path: '/tasks/:task', op: 'archive_task', input: ({ params }) => params },

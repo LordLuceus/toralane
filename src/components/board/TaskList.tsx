@@ -32,6 +32,9 @@ export function TaskList(props: {
   sort: Sort;
   filtering: boolean;
   selected: string | undefined;
+  /** The ids of the tasks ticked to be changed together. */
+  picked: ReadonlySet<string>;
+  onPick: (ids: string[], on: boolean) => void;
   canWrite: boolean;
   onMove: (task: TaskSummary, column: string, place: Placement) => void;
   onAdd: (column: string, title: string) => Promise<boolean>;
@@ -109,6 +112,22 @@ export function TaskList(props: {
         <table class="mt-4 w-full text-left text-sm">
           <thead class="text-xs text-muted uppercase">
             <tr>
+              <Show when={props.canWrite}>
+                <th class="w-8 py-1 pr-3" scope="col">
+                  <input
+                    type="checkbox"
+                    class="size-4 cursor-pointer align-middle"
+                    aria-label="Select all"
+                    checked={rows().every((t) => props.picked.has(t.id))}
+                    onChange={(e) =>
+                      props.onPick(
+                        rows().map((t) => t.id),
+                        e.currentTarget.checked,
+                      )
+                    }
+                  />
+                </th>
+              </Show>
               <For each={HEADERS}>
                 {(h) => (
                   <th
@@ -139,6 +158,17 @@ export function TaskList(props: {
             <For each={rows()} keyed={(t) => t.id}>
               {(task) => (
                 <tr data-row={task().id} class={['border-t border-line', { 'bg-raised': props.selected === task().id }]}>
+                  <Show when={props.canWrite}>
+                    <td class="py-2 pr-3">
+                      <input
+                        type="checkbox"
+                        class="size-4 cursor-pointer align-middle"
+                        aria-label={`Select ${task().id}`}
+                        checked={props.picked.has(task().id)}
+                        onChange={(e) => props.onPick([task().id], e.currentTarget.checked)}
+                      />
+                    </td>
+                  </Show>
                   <th class="min-w-40 py-2 pr-4 font-medium" scope="row">
                     <a class="hover:underline" href={taskHref(task().id)} noscroll data-card-link={task().id}>
                       {task().title}

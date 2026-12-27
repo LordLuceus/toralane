@@ -38,6 +38,7 @@ export const createTask = mutation(api.createTask);
 export const updateTask = mutation(api.updateTask);
 export const moveTask = mutation(api.moveTask);
 export const archiveTask = mutation(api.archiveTask);
+export const changeTasks = mutation(api.changeTasks);
 export const restoreTask = mutation(api.restoreTask);
 export const addComment = mutation(api.addComment);
 export const editComment = mutation(api.editComment);

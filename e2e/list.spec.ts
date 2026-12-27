@@ -57,9 +57,10 @@ test.describe('list view', () => {
     const t = await arrange(project);
     await list(page, project);
     // By accessible name: the arrow that marks the sorted column is decoration.
-    expect(await headers(page)).toEqual(['Task', 'ID', 'Column', 'Priority', 'Assignee', 'Labels', 'Due', 'Move']);
+    expect(await headers(page)).toEqual(['Select all', 'Task', 'ID', 'Column', 'Priority', 'Assignee', 'Labels', 'Due', 'Move']);
     await expect(titles(page)).toHaveText(['Fix login', 'Write docs', 'Apple page copy', 'Stuck on a vendor']);
     await expect(row(page, 'Fix login').getByRole('cell')).toHaveText([
+      '',
       t.login,
       'Todo',
       'Urgent',
@@ -68,8 +69,9 @@ test.describe('list view', () => {
       '1 March 2027',
       MOVE,
     ]);
-    await expect(row(page, 'Write docs').getByRole('cell')).toHaveText([t.docs, 'Todo', 'Low', '', '', '', MOVE]);
+    await expect(row(page, 'Write docs').getByRole('cell')).toHaveText(['', t.docs, 'Todo', 'Low', '', '', '', MOVE]);
     await expect(row(page, 'Apple page copy').getByRole('cell')).toHaveText([
+      '',
       t.copy,
       'In Progress',
       '',
@@ -78,7 +80,7 @@ test.describe('list view', () => {
       '15 January 2027',
       MOVE,
     ]);
-    await expect(row(page, 'Stuck on a vendor').getByRole('cell').nth(1)).toHaveText('Blocked: Waiting for Acme');
+    await expect(row(page, 'Stuck on a vendor').getByRole('cell').nth(2)).toHaveText('Blocked: Waiting for Acme');
     await expect(page.getByRole('columnheader', { name: 'Column' })).toHaveAttribute('aria-sort', 'ascending');
     await expect(page.getByRole('columnheader', { name: 'Task' })).not.toHaveAttribute('aria-sort');
   });
@@ -158,7 +160,7 @@ test.describe('list view', () => {
     await expect(page.getByRole('menuitem', { name: 'Todo current' })).toBeDisabled();
     await page.getByRole('menuitem', { name: 'In Progress' }).click();
     await expect(announcement(page)).toHaveText(`Moved ${t.docs} to In Progress.`);
-    await expect(row(page, 'Write docs').getByRole('cell').nth(1)).toHaveText('In Progress');
+    await expect(row(page, 'Write docs').getByRole('cell').nth(2)).toHaveText('In Progress');
     await expect(titles(page)).toHaveText(['Fix login', 'Apple page copy', 'Write docs', 'Stuck on a vendor']);
     await expect(page.getByRole('link', { name: 'Write docs' })).toBeFocused();
 
@@ -175,7 +177,7 @@ test.describe('list view', () => {
     await page.getByLabel('Blocked reason').fill('Needs a key');
     await page.getByRole('button', { name: 'Move task' }).click();
     await expect(announcement(page)).toHaveText(`Moved ${t.login} to Blocked.`);
-    await expect(row(page, 'Fix login').getByRole('cell').nth(1)).toHaveText('Blocked: Needs a key');
+    await expect(row(page, 'Fix login').getByRole('cell').nth(2)).toHaveText('Blocked: Needs a key');
     await expect(page.getByRole('link', { name: 'Fix login' })).toBeFocused();
 
     await page.getByRole('link', { name: 'Board', exact: true }).click();
@@ -190,7 +192,7 @@ test.describe('list view', () => {
     await page.getByLabel('Add to column').selectOption('In Progress');
     await page.getByRole('button', { name: 'Add task' }).click();
     await expect(announcement(page)).toHaveText(`Created ${project.key}-1 in In Progress.`);
-    await expect(row(page, 'From the list').getByRole('cell')).toHaveText([`${project.key}-1`, 'In Progress', '', '', '', '', MOVE]);
+    await expect(row(page, 'From the list').getByRole('cell')).toHaveText(['', `${project.key}-1`, 'In Progress', '', '', '', '', MOVE]);
     await expect(page.getByLabel('New task title')).toHaveValue('');
     await expect(page.getByLabel('New task title')).toBeFocused();
     // The column stays chosen for the next one.
@@ -202,7 +204,7 @@ test.describe('list view', () => {
     await page.getByLabel('Blocked reason').fill('No access');
     await page.getByRole('button', { name: 'Add task' }).last().click();
     await expect(announcement(page)).toHaveText(`Created ${project.key}-2 in Blocked.`);
-    await expect(row(page, 'Stuck from the start').getByRole('cell').nth(1)).toHaveText('Blocked: No access');
+    await expect(row(page, 'Stuck from the start').getByRole('cell').nth(2)).toHaveText('Blocked: No access');
   });
 
   test('a column over its WIP limit is named above the table', async ({ page, project }) => {

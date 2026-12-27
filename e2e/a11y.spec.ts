@@ -20,6 +20,16 @@ const pages: Record<string, (page: Page, project: Project, task: string) => Prom
     await page.goto(`/p/${project.key}?priority=urgent`);
     await expect(page.getByLabel('Priority')).toBeVisible();
   },
+  'board with tasks selected': async (page, project, task) => {
+    await page.goto(`/p/${project.key}`);
+    await page.getByRole('checkbox', { name: `Select ${task}`, exact: true }).check();
+    await expect(page.getByRole('button', { name: 'Clear selection' })).toBeVisible();
+  },
+  'list with tasks selected': async (page, project) => {
+    await page.goto(`/p/${project.key}?view=list`);
+    await page.getByRole('checkbox', { name: 'Select all' }).check();
+    await expect(page.getByRole('button', { name: 'Clear selection' })).toBeVisible();
+  },
   'list view': async (page, project) => {
     await page.goto(`/p/${project.key}?view=list&sort=priority`);
     await expect(page.getByRole('table')).toBeVisible();

@@ -18,6 +18,8 @@ import type {
   SearchResults,
   TaskDetail,
   TaskWriteResult,
+  BulkChange,
+  BulkResult,
   TokenCreated,
   TokenList,
   WhoAmI,
@@ -191,6 +193,22 @@ export async function moveTask(input: {
 export async function archiveTask(task: string) {
   'use server';
   return call<TaskWriteResult>('archive_task', { task });
+}
+
+/** Changes, moves or archives several tasks. Each step answers for every task; a refused task does not stop the others. */
+export async function changeTasks(input: BulkChange): Promise<Result<BulkResult[]>> {
+  'use server';
+  const steps: [string, Record<string, unknown>][] = [];
+  if (input.patch) steps.push(['update_task', { ...input.patch, tasks: input.tasks }]);
+  if (input.move) steps.push(['move_task', { ...input.move, tasks: input.tasks }]);
+  if (input.archive) steps.push(['archive_task', { tasks: input.tasks }]);
+  const out: BulkResult[] = [];
+  for (const [op, opInput] of steps) {
+    const res = await call<BulkResult>(op, opInput);
+    if (!res.ok) return res;
+    out.push(res.data);
+  }
+  return { ok: true, data: out };
 }
 
 export async function restoreTask(task: string) {

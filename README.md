@@ -105,6 +105,7 @@ TORALANE_URL=https://your-host TORALANE_TOKEN=toralane_pat_... node scripts/mcp-
 | `GET /tasks`, `POST /tasks`                                           | `search_tasks` (filters, `limit` and `cursor` or `page` in the query string), `create_task`                                      |
 | `GET`, `PATCH`, `DELETE /tasks/:task`                                 | `get_task`, `update_task`, `archive_task`                                                                                        |
 | `POST /tasks/:task/move`, `POST /tasks/:task/comments`                | `move_task`, `add_comment`                                                                                                       |
+| `PATCH /tasks`, `POST /tasks/move`, `POST /tasks/archive`             | `update_task`, `move_task`, `archive_task` for several tasks: `tasks` in the body, a result per task                             |
 | `PATCH`, `DELETE /comments/:comment`                                  | `edit_comment` (author only), `delete_comment` (author, manager or admin); the id is in `get_task`'s comments                    |
 | `POST /tasks/:task/restore`                                           | `restore_task`                                                                                                                   |
 | `GET /accounts`, `POST /accounts`                                     | List accounts a page at a time (`text`, `role`, `is_agent`, `active`, `limit`, `cursor` in the query string), create one (admin) |
