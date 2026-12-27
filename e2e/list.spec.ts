@@ -123,7 +123,7 @@ test.describe('list view', () => {
     await arrange(project);
     await list(page, project, '&sort=title');
     await page.locator('summary', { hasText: 'Filters' }).click();
-    await page.getByLabel('Words in the title').fill('o');
+    await page.getByLabel('Search tasks').fill('o');
     await page.getByLabel('Priority').selectOption({ label: 'Low' });
     await page.getByRole('button', { name: 'Apply filters' }).click();
     await expect(announcement(page)).toHaveText('Showing 1 of 4 tasks.');
@@ -135,10 +135,9 @@ test.describe('list view', () => {
     await page.getByRole('link', { name: 'List', exact: true }).click();
     await expect(titles(page)).toHaveText(['Write docs']);
 
-    await page.getByLabel('Words in the title').fill('nothing like this');
-    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await page.getByLabel('Search tasks').fill('nothing like this');
     await expect(page.getByRole('table')).toHaveCount(0);
-    await expect(page.getByText('No tasks match the filters.')).toBeVisible();
+    await expect(page.getByRole('main').getByText('No tasks match.', { exact: true })).toHaveCount(1);
   });
 
   test('a task opens from its row and focus comes back to it', async ({ page, project }) => {

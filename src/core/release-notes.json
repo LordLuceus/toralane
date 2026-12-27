@@ -3,6 +3,8 @@
     "version": "0.3.0",
     "date": "2026-12-27",
     "changes": [
+      "A project's board and list have a Search tasks box that is always there. Typing in it narrows the tasks to those with every word in the title, with no button to press, and Escape empties it. A task key or number, such as WEB-12 or 12, finds that task. It replaces the Words in the title and Task key fields of the Filters panel.",
+      "When no task matches the search or the filters, the board says No tasks match.",
       "A task id written in a description or comment, such as WEB-142, is now a link to that task, and the task it names shows a Mentioned in list of the tasks that name it. This works for text that is already there. Agents get the same from get_task as references and mentioned_in.",
       "You can change your own display name and email on the Account page. Changing the email asks for your password and signs your other browsers out.",
       "Admins can change any account's name and email on its page under People, so a mistyped address can be corrected. A new email signs that person out, and their password stays the same. Agents with the admin role can do the same with the update_account action of manage_access.",

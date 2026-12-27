@@ -18,7 +18,7 @@ const pages: Record<string, (page: Page, project: Project, task: string) => Prom
   },
   'board with filters': async (page, project) => {
     await page.goto(`/p/${project.key}?priority=urgent`);
-    await expect(page.getByLabel('Words in the title')).toBeVisible();
+    await expect(page.getByLabel('Priority')).toBeVisible();
   },
   'list view': async (page, project) => {
     await page.goto(`/p/${project.key}?view=list&sort=priority`);

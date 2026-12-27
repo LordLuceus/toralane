@@ -372,7 +372,8 @@ Errors use a small fixed set of codes: `not_found`, `permission_denied`, `confli
 - **Board view:** columns with drag-and-drop cards. Cards show ID, title, assignee, labels, milestone, priority, subtask progress, and a blocked indicator. Cards in a review column also show the reviewer.
 - **List view:** the same data as a sortable, filterable table. It is a complete alternative to the board.
 - **Task panel:** opens beside the board with the description, assignee, reviewer, subtasks, dependencies, the tasks that mention this one, attachments, comments, and activity.
-- **Filter bar:** filters by assignee, reviewer, label, milestone, priority, blocked state, and text. Filters are saved in the URL.
+- **Search box:** a "Search tasks" field above the board and the list, always shown. Typing narrows the tasks to those whose title holds every word, with no submit; a task key or number ("WEB-12", "12") finds that task, and several find any of them. The result is announced once typing pauses, focus stays in the box, and Escape empties it. When nothing matches, the page says "No tasks match."
+- **Filter bar:** filters by assignee, reviewer, label, milestone, priority and blocked state, in a disclosure below the search box. The search text and the filters combine and are saved in the URL.
 - **Inbox:** assignments, mentions, review requests, and review outcomes, each linking to its task.
 - **Milestones page:** one per project, listing milestones with progress and target dates.
 - **Attachments:** files can be added by drag-and-drop, paste, or a file picker button.

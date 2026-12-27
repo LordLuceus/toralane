@@ -4,12 +4,12 @@ import { useLocation, useSearchParams } from '@solidjs/router';
 import { For, Show, action, createEffect, createMemo, createOptimisticStore, createSignal, flush, onSettled, snapshot } from 'solid-js';
 
 import { moveTask, type Result } from '../../lib/api';
-import { activeFilters, matches, readFilters, type TaskFilters } from '../../lib/filters';
+import { activeFilters, matches, readFilters, showing, type TaskFilters } from '../../lib/filters';
 import { readSort } from '../../lib/list';
 import { attempt, createTask } from '../../lib/mutations';
 import type { BoardColumn, BoardData, TaskSummary, TaskWriteResult } from '../../lib/types';
 import { useAnnounce } from '../announcer';
-import { FILTERS_ID, FilterBar, showing } from './FilterBar';
+import { FILTERS_ID, FilterBar, SearchBox } from './FilterBar';
 import { TaskCard, type Placement } from './TaskCard';
 import { LIST_ADD_ID, TaskList } from './TaskList';
 
@@ -377,6 +377,7 @@ export function Board(props: { data: BoardData; selected: string | undefined; vi
           </a>
         </li>
       </ul>
+      <SearchBox filters={filters()} count={count} />
       <FilterBar project={props.data.project} filters={filters()} otherAssignees={otherAssignees()} count={count} />
       <Show when={filtering()}>
         <p class="px-4 pt-2 text-sm text-muted">{showing(count(filters()).shown, count(filters()).total, true)}</p>

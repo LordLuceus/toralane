@@ -27,29 +27,29 @@ test.describe('board filters', () => {
     await page.goto(`/p/${project.key}`);
     // Closed until wanted, so the way to the board stays short.
     await expect(filters(page)).toHaveText('Filters');
-    await expect(page.getByLabel('Words in the title')).toBeHidden();
+    await expect(page.getByLabel('Priority')).toBeHidden();
     await filters(page).click();
 
-    await page.getByLabel('Words in the title').fill('LOGIN');
+    await page.getByLabel('Priority').selectOption('none');
     await apply(page);
     await expect(announcement(page)).toHaveText('Showing 2 of 4 tasks.');
     await expect(page.getByText('Showing 2 of 4 tasks.', { exact: true }).first()).toBeVisible();
-    expect(await shown(page)).toEqual([t.login, t.copy]);
-    expect(query(page)).toBe('text=LOGIN');
+    expect(await shown(page)).toEqual([t.copy, t.stuck]);
+    expect(query(page)).toBe('priority=none');
     await expect(filters(page)).toHaveText('Filters: 1 active');
     await expect(page.getByRole('button', { name: 'Apply filters' })).toBeFocused();
     // A column says how many of its tasks are showing.
-    await expect(column(page, 'Todo').locator('header')).toContainText('Category: Ready, 2 tasks, 1 shown');
+    await expect(column(page, 'Todo').locator('header')).toContainText('Category: Ready, 2 tasks, 0 shown');
     await expect(column(page, 'Done').locator('header')).toContainText('Category: Done, 0 tasks');
 
-    await page.getByLabel('Assignee').selectOption({ label: ACCOUNTS.writer.name });
+    await page.getByLabel('Assignee').selectOption({ label: ACCOUNTS.agent.name });
     await apply(page);
     await expect(announcement(page)).toHaveText('Showing 1 of 4 tasks.');
-    expect(await shown(page)).toEqual([t.login]);
-    expect(query(page)).toBe(`text=LOGIN&assignee=${ACCOUNTS.writer.username}`);
+    expect(await shown(page)).toEqual([t.copy]);
+    expect(query(page)).toBe(`priority=none&assignee=${ACCOUNTS.agent.username}`);
     await expect(filters(page)).toHaveText('Filters: 2 active');
 
-    await page.getByLabel('Words in the title').fill('');
+    await page.getByLabel('Priority').selectOption({ label: 'Any priority' });
     await page.getByLabel('Assignee').selectOption({ label: 'Unassigned' });
     await apply(page);
     await expect(announcement(page)).toHaveText('Showing 2 of 4 tasks.');
@@ -78,9 +78,10 @@ test.describe('board filters', () => {
     expect(query(page)).toBe('blocked=no');
 
     // Nothing matching is said in so many words.
-    await page.getByLabel('Words in the title').fill('nothing like this');
+    await page.getByLabel('Priority').selectOption({ label: 'High' });
     await apply(page);
-    await expect(announcement(page)).toHaveText('Showing 0 of 4 tasks.');
+    await expect(announcement(page)).toHaveText('No tasks match.');
+    await expect(page.getByRole('main').getByText('No tasks match.', { exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Clear filters' }).click();
     await expect(announcement(page)).toHaveText('Showing all 4 tasks.');
@@ -88,9 +89,9 @@ test.describe('board filters', () => {
     expect(query(page)).toBe('');
     await expect(filters(page)).toHaveText('Filters');
     await expect(page.getByRole('button', { name: 'Clear filters' })).toBeFocused();
-    await expect(page.getByLabel('Words in the title')).toHaveValue('');
+    await expect(page.getByLabel('Priority')).toHaveValue('');
     await expect(page.getByLabel('Blocked', { exact: true })).toHaveValue('');
-    await expect(page.getByRole('main').getByText(/^Showing/)).toHaveCount(0);
+    await expect(page.getByRole('main').getByText(/^(Showing|No tasks)/)).toHaveCount(0);
   });
 
   test('filters in the address survive a reload and opening a task', async ({ page, project }) => {
@@ -116,74 +117,29 @@ test.describe('board filters', () => {
     const t = await arrange(project);
     await page.goto(`/p/${project.key}`);
     await filters(page).click();
-    await page.getByLabel('Words in the title').fill('login');
+    await page.getByLabel('Label').selectOption('Bug');
     await page.getByLabel('Priority').selectOption({ label: 'Urgent' });
     // Opening and closing a task changes the address, but not the filters.
     await cardLink(page, t.docs).click();
     await expect(page.getByRole('complementary').getByLabel('Title')).toHaveValue('Write docs');
     await page.getByRole('complementary').getByRole('button', { name: 'Close' }).click();
     await expect(page.getByRole('complementary')).toHaveCount(0);
-    await expect(page.getByLabel('Words in the title')).toHaveValue('login');
+    await expect(page.getByLabel('Label')).toHaveValue('Bug');
     await expect(page.getByLabel('Priority')).toHaveValue('urgent');
     await apply(page);
     await expect(announcement(page)).toHaveText('Showing 1 of 4 tasks.');
-  });
-
-  test('the task key filter shows the tasks named, by key or by number', async ({ page, project }) => {
-    const t = await arrange(project);
-    await page.goto(`/p/${project.key}`);
-    await filters(page).click();
-    await page.getByLabel('Task key').fill(t.copy.toLowerCase());
-    await apply(page);
-    await expect(announcement(page)).toHaveText('Showing 1 of 4 tasks.');
-    expect(await shown(page)).toEqual([t.copy]);
-    expect(query(page)).toBe(`key=${t.copy.toLowerCase()}`);
-    await expect(filters(page)).toHaveText('Filters: 1 active');
-
-    // Numbers alone are enough, and several can be given.
-    await page.getByLabel('Task key').fill('1, 4');
-    await apply(page);
-    await expect(announcement(page)).toHaveText('Showing 2 of 4 tasks.');
-    expect(await shown(page)).toEqual([t.login, t.stuck]);
-
-    // It combines with the other filters.
-    await page.getByLabel('Blocked', { exact: true }).selectOption({ label: 'Blocked' });
-    await apply(page);
-    await expect(announcement(page)).toHaveText('Showing 1 of 4 tasks.');
-    expect(await shown(page)).toEqual([t.stuck]);
-
-    await page.reload();
-    await expect(page.getByLabel('Task key')).toHaveValue('1, 4');
-    expect(await shown(page)).toEqual([t.stuck]);
-
-    await page.getByRole('button', { name: 'Clear filters' }).click();
-    await expect(announcement(page)).toHaveText('Showing all 4 tasks.');
-    await expect(page.getByLabel('Task key')).toHaveValue('');
-    expect(query(page)).toBe('');
-
-    // The words filter looks at titles only now.
-    await page.getByLabel('Words in the title').fill(t.copy);
-    await apply(page);
-    await expect(announcement(page)).toHaveText('Showing 0 of 4 tasks.');
-  });
-
-  test('the task key filter works on the list too', async ({ page, project }) => {
-    await arrange(project);
-    await page.goto(`/p/${project.key}?view=list&key=2`);
-    await expect(page.getByRole('rowheader')).toHaveText(['Write docs']);
-    await expect(page.getByLabel('Task key')).toHaveValue('2');
   });
 
   test('closing and reopening the filters keeps what was typed', async ({ page, project }) => {
     await arrange(project);
     await page.goto(`/p/${project.key}`);
     await filters(page).click();
-    await page.getByLabel('Words in the title').fill('login');
+    await page.getByLabel('Label').selectOption('Bug');
     await page.getByLabel('Priority').selectOption({ label: 'Urgent' });
     await filters(page).click();
-    await expect(page.getByLabel('Words in the title')).toBeHidden();
+    await expect(page.getByLabel('Label')).toBeHidden();
     await filters(page).click();
-    await expect(page.getByLabel('Words in the title')).toHaveValue('login');
+    await expect(page.getByLabel('Label')).toHaveValue('Bug');
     await expect(page.getByLabel('Priority')).toHaveValue('urgent');
   });
 
@@ -226,7 +182,7 @@ test.describe('board filters', () => {
     await expect(announcement(page)).toHaveText(`Moved ${id} to Blocked. It no longer matches the filters, so it is hidden.`);
     await expect(page.locator(`[data-task="${id}"]`)).toHaveCount(0);
     await expect(filters(page)).toBeFocused();
-    await expect(page.getByText('Showing 0 of 1 tasks.')).toBeVisible();
+    await expect(page.getByRole('main').getByText('No tasks match.', { exact: true })).toBeVisible();
   });
 
   test('a new task that does not match the filters says so', async ({ page, project }) => {
@@ -234,7 +190,7 @@ test.describe('board filters', () => {
     await page.getByLabel('Add a task to Todo').fill('Plain task');
     await page.getByLabel('Add a task to Todo').press('Enter');
     await expect(announcement(page)).toHaveText(`Created ${project.key}-1 in Todo. It doesn't match the filters, so it is hidden.`);
-    await expect(page.getByText('Showing 0 of 1 tasks.')).toBeVisible();
+    await expect(page.getByRole('main').getByText('No tasks match.', { exact: true })).toBeVisible();
     await expect(page.getByLabel('Add a task to Todo')).toBeFocused();
   });
 
@@ -249,5 +205,151 @@ test.describe('board filters', () => {
     await expect(announcement(page)).toHaveText('Showing 1 of 4 tasks.');
     expect(await shown(page)).toEqual([t.login]);
     await context.close();
+  });
+});
+
+test.describe('search box', () => {
+  const box = (page: Page) => page.getByRole('searchbox', { name: 'Search tasks' });
+
+  test('typing narrows the board with no button, says how many show once, and keeps focus', async ({ page, project }) => {
+    const t = await arrange(project);
+    await page.goto('/');
+    await page.goto(`/p/${project.key}`);
+    // Always there: the filters are still closed. It is the first field after the heading.
+    await expect(box(page)).toBeVisible();
+    await expect(page.getByRole('main').locator('input, select, textarea').first()).toHaveAttribute('type', 'search');
+
+    await box(page).pressSequentially('LOGIN', { delay: 30 });
+    await expect(announcement(page)).toHaveText('Showing 2 of 4 tasks.');
+    await expect(page.getByRole('main').getByText('Showing 2 of 4 tasks.', { exact: true })).toBeVisible();
+    expect(await shown(page)).toEqual([t.login, t.copy]);
+    expect(query(page)).toBe('text=LOGIN');
+    await expect(box(page)).toBeFocused();
+    // The Filters count is for what is in the panel, which stays closed.
+    await expect(filters(page)).toHaveText('Filters');
+    await expect(page.getByLabel('Priority')).toBeHidden();
+
+    // A space typed between two words stays while the second word is on its way.
+    await box(page).pressSequentially(' ', { delay: 30 });
+    await expect(box(page)).toHaveValue('LOGIN ');
+    await box(page).pressSequentially('fix', { delay: 30 });
+    await expect(box(page)).toHaveValue('LOGIN fix');
+    await expect(announcement(page)).toHaveText('Showing 1 of 4 tasks.');
+    expect(await shown(page)).toEqual([t.login]);
+
+    // Enter does no harm.
+    await box(page).press('Enter');
+    await expect(box(page)).toBeFocused();
+    expect(query(page)).toBe('text=LOGIN+fix');
+    expect(await shown(page)).toEqual([t.login]);
+
+    await page.reload();
+    await expect(box(page)).toHaveValue('LOGIN fix');
+    expect(await shown(page)).toEqual([t.login]);
+    // Typing does not fill the browser's history: Back leaves the board.
+    await page.goBack();
+    await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
+  });
+
+  test('nothing matching is said in text, and Escape or emptying the box shows everything again', async ({ page, project }) => {
+    await arrange(project);
+    await page.goto(`/p/${project.key}`);
+    await box(page).fill('nothing like this');
+    await expect(announcement(page)).toHaveText('No tasks match.');
+    await expect(page.getByRole('main').getByText('No tasks match.', { exact: true })).toBeVisible();
+    await expect(page.locator('[data-task]')).toHaveCount(0);
+
+    await box(page).press('Escape');
+    await expect(box(page)).toHaveValue('');
+    await expect(announcement(page)).toHaveText('Showing all 4 tasks.');
+    await expect(page.locator('[data-task]')).toHaveCount(4);
+    await expect(box(page)).toBeFocused();
+    expect(query(page)).toBe('');
+    await expect(page.getByRole('main').getByText(/^(Showing|No tasks)/)).toHaveCount(0);
+
+    await box(page).fill('docs');
+    await expect(page.locator('[data-task]')).toHaveCount(1);
+    await box(page).fill('');
+    await expect(announcement(page)).toHaveText('Showing all 4 tasks.');
+    await expect(page.locator('[data-task]')).toHaveCount(4);
+  });
+
+  test('a task key or number finds that task, and several find any of them', async ({ page, project }) => {
+    const t = await arrange(project);
+    await page.goto(`/p/${project.key}`);
+    await box(page).fill(t.copy.toLowerCase());
+    await expect(announcement(page)).toHaveText('Showing 1 of 4 tasks.');
+    expect(await shown(page)).toEqual([t.copy]);
+
+    await box(page).fill('1, 4');
+    await expect(announcement(page)).toHaveText('Showing 2 of 4 tasks.');
+    expect(await shown(page)).toEqual([t.login, t.stuck]);
+  });
+
+  test('it combines with the filters, and Clear filters empties it too', async ({ page, project }) => {
+    const t = await arrange(project);
+    await page.goto(`/p/${project.key}`);
+    await box(page).fill('1, 4');
+    await expect(announcement(page)).toHaveText('Showing 2 of 4 tasks.');
+    await filters(page).click();
+    await page.getByLabel('Blocked', { exact: true }).selectOption({ label: 'Blocked' });
+    await apply(page);
+    await expect(announcement(page)).toHaveText('Showing 1 of 4 tasks.');
+    expect(await shown(page)).toEqual([t.stuck]);
+    await expect(filters(page)).toHaveText('Filters: 1 active');
+    await expect(box(page)).toHaveValue('1, 4');
+
+    await page.reload();
+    await expect(box(page)).toHaveValue('1, 4');
+    expect(await shown(page)).toEqual([t.stuck]);
+
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(announcement(page)).toHaveText('Showing all 4 tasks.');
+    await expect(box(page)).toHaveValue('');
+    expect(query(page)).toBe('');
+  });
+
+  test('it works on the list, and an old address with a task key still does', async ({ page, project }) => {
+    await arrange(project);
+    await page.goto(`/p/${project.key}?view=list&key=2`);
+    await expect(page.getByRole('rowheader')).toHaveText(['Write docs']);
+    await expect(box(page)).toHaveValue('2');
+    await box(page).fill('login');
+    await expect(announcement(page)).toHaveText('Showing 2 of 4 tasks.');
+    await expect(page.getByRole('rowheader')).toHaveText(['Fix login', 'Login page copy']);
+    expect(query(page)).toBe('view=list&text=login');
+  });
+
+  test('filters opened before the page has finished loading stay open while searching', async ({ page, project }) => {
+    await arrange(project);
+    // Hold the scripts back: the page is readable, and the disclosure works, before they arrive.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\.js(\?|$)/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(`/p/${project.key}`, { waitUntil: 'commit' });
+    await filters(page).click();
+    await expect(page.getByLabel('Priority')).toBeVisible();
+    release();
+    await expect(async () => {
+      await box(page).fill('');
+      await box(page).fill('login');
+      await expect(page.locator('[data-task]')).toHaveCount(2, { timeout: 500 });
+    }).toPass();
+    await expect(page.getByLabel('Priority')).toBeVisible();
+  });
+
+  test('opening a task while searching keeps the search', async ({ page, project }) => {
+    const t = await arrange(project);
+    await page.goto(`/p/${project.key}`);
+    await box(page).fill('login');
+    await expect(page.locator('[data-task]')).toHaveCount(2);
+    await cardLink(page, t.login).click();
+    await expect(page.getByRole('complementary').getByLabel('Title')).toHaveValue('Fix login');
+    await page.getByRole('complementary').getByRole('button', { name: 'Close' }).click();
+    await expect(box(page)).toHaveValue('login');
+    expect(await shown(page)).toEqual([t.login, t.copy]);
   });
 });

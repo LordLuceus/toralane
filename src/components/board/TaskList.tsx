@@ -100,7 +100,11 @@ export function TaskList(props: {
       </Show>
       <Show
         when={rows().length}
-        fallback={<p class="mt-4 text-muted">{props.filtering ? 'No tasks match the filters.' : 'No tasks yet.'}</p>}
+        fallback={
+          <Show when={!props.filtering}>
+            <p class="mt-4 text-muted">No tasks yet.</p>
+          </Show>
+        }
       >
         <table class="mt-4 w-full text-left text-sm">
           <thead class="text-xs text-muted uppercase">
