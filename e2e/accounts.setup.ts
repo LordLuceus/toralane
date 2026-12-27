@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 
 import { expect, test as setup } from '@playwright/test';
 
-import { ACCOUNTS, PASSWORD, TOKEN_FILE, otherBrowser, rest, signIn } from './world';
+import { ACCOUNTS, PASSWORD, TOKEN_FILE, otherBrowser, rest, setUpTwoFactor, signIn } from './world';
 
 setup('first-run setup creates the admin, who can then create the other accounts', async ({ page, browser }) => {
   const { admin, writer, reader, agent } = ACCOUNTS;
@@ -20,6 +20,15 @@ setup('first-run setup creates the admin, who can then create the other accounts
   await page.getByLabel('Email').fill(admin.email);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Create admin account' }).click();
+
+  // An admin must have two-factor authentication: the first thing they meet is its setup, and
+  // nothing else is offered until it is done.
+  await expect(page.getByRole('heading', { level: 1, name: 'Two-factor authentication' })).toBeVisible();
+  await expect(page.getByText('Admins must turn on two-factor authentication. Set it up to continue.')).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  // Tests use the admin's saved session, so nothing needs the key again.
+  const { codes } = await setUpTwoFactor(page, 'Continue');
+  expect(codes).toHaveLength(10);
   await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
   await expect(page.getByText('No projects yet. Create the first one.')).toBeVisible();
   await page.context().storageState({ path: admin.state });

@@ -90,6 +90,7 @@ describe('accounts and roles', () => {
       is_agent: false,
       active: true,
       grants: [{ project: 'WEB', level: 'write' }],
+      two_factor: false,
     });
     await expectError(w.run(w.admin, 'manage_access', { action: 'get_account', username: 'nobody' }), 'not_found');
     await expectError(w.run(w.manager, 'manage_access', { action: 'get_account', username: 'wes' }), 'permission_denied');

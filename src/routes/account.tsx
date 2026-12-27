@@ -5,13 +5,14 @@ import { Show, createMemo } from 'solid-js';
 import { NameAndEmail } from '../components/NameAndEmail';
 import { Tokens } from '../components/Tokens';
 import { useAnnounce } from '../components/announcer';
-import { getReleaseNotes, getSession, getTokens } from '../lib/api';
+import { getReleaseNotes, getSession, getTokens, getTwoFactor } from '../lib/api';
 import { changePassword } from '../lib/mutations';
 
 export const route = {
   preload: () => {
     void getSession();
     void getTokens();
+    void getTwoFactor();
     void getReleaseNotes();
   },
 } satisfies RouteDefinition;
@@ -83,6 +84,13 @@ function ChangePassword() {
 export default function Account() {
   const session = createMemo(() => getSession());
   const notes = createMemo(() => getReleaseNotes());
+  const twoFactor = createMemo(() => getTwoFactor());
+  const twoFactorNow = () => {
+    const r = twoFactor();
+    if (!r?.ok) return '';
+    const n = r.data.recovery_codes_left;
+    return r.data.on ? `On. ${n} recovery ${n === 1 ? 'code' : 'codes'} left.` : 'Off.';
+  };
   const version = () => {
     const r = notes();
     return r?.ok ? r.data.version : '';
@@ -110,6 +118,16 @@ export default function Account() {
         )}
       </Show>
       <ChangePassword />
+      <section class="mt-8">
+        <h2 class="text-lg font-semibold">Two-factor authentication</h2>
+        <p class="mt-1 text-sm text-muted">Signing in can ask for a code from an authenticator app after your password.</p>
+        <p class="mt-2">{twoFactorNow()}</p>
+        <p class="mt-1">
+          <a class="text-accent underline" href="/two-factor">
+            Manage two-factor authentication
+          </a>
+        </p>
+      </section>
       <section class="mt-8">
         <h2 class="text-lg font-semibold">Personal access tokens</h2>
         <p class="mt-1 text-sm text-muted">

@@ -1,6 +1,6 @@
 import { Title } from '@solidjs/meta';
 import { useParams, type RouteDefinition } from '@solidjs/router';
-import { For, Show, createMemo } from 'solid-js';
+import { For, Show, createEffect, createMemo } from 'solid-js';
 
 import { NameAndEmail } from '../../components/NameAndEmail';
 import { Tokens } from '../../components/Tokens';
@@ -51,6 +51,23 @@ function Account(props: { account: AccountRow; projects: Project[]; isSelf: bool
       `${a().name} ${active ? 'reactivated' : 'deactivated'}.`,
     );
   };
+  let twoFactorHeading: HTMLHeadingElement | undefined;
+  const resetTwoFactor = async () => {
+    const sure = await confirm({
+      title: `Reset two-factor authentication for ${a().name}?`,
+      consequence: `This turns it off, so ${a().name} signs in with their password alone and can set it up again. An admin is asked to set it up again straight away.`,
+      action: 'Reset',
+    });
+    if (!sure) return;
+    void report(manageAccess({ action: 'reset_two_factor', username: a().username }), `Two-factor authentication reset for ${a().name}.`);
+  };
+  // The reset button goes once it is off: focus moves to the section's heading.
+  createEffect(
+    () => a().two_factor,
+    (on, prev) => {
+      if (prev === true && on === false) twoFactorHeading?.focus();
+    },
+  );
   const setPassword = async (e: SubmitEvent) => {
     e.preventDefault();
     const formEl = e.currentTarget as HTMLFormElement;
@@ -175,6 +192,22 @@ function Account(props: { account: AccountRow; projects: Project[]; isSelf: bool
         <p class="mt-2 text-sm text-muted">
           This replaces the current password and signs {a().name} out of every browser. Their tokens keep working.
         </p>
+      </Show>
+
+      {/* Your own is on the Account page. Accounts that work through tokens alone have none. */}
+      <Show when={a().email && !props.isSelf}>
+        <h2 class="mt-8 text-lg font-semibold" tabindex="-1" ref={(el) => (twoFactorHeading = el)}>
+          Two-factor authentication
+        </h2>
+        <p class="mt-1">{a().two_factor ? 'Two-factor authentication is on.' : 'Two-factor authentication is off.'}</p>
+        <Show when={a().two_factor}>
+          <p class="mt-1 text-sm text-muted">
+            If {a().name} has lost their authenticator and their recovery codes, reset it so they can sign in with their password.
+          </p>
+          <button type="button" class="btn mt-2" onClick={resetTwoFactor}>
+            Reset two-factor authentication
+          </button>
+        </Show>
       </Show>
 
       <h2 class="mt-8 text-lg font-semibold">Tokens</h2>

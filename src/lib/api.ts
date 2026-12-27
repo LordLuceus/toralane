@@ -155,6 +155,17 @@ export async function updateProfile(input: { name?: string; email?: string; curr
   return call<{ account: { name: string; email: string | null }; signed_out: boolean }>('update_profile', input);
 }
 
+/** Whether two-factor authentication is on for the signed-in account, and how many recovery codes are left. */
+export const getTwoFactor = query(async () => {
+  'use server';
+  return call<{ on: boolean; required: boolean; recovery_codes_left: number }>('manage_two_factor', { action: 'status' });
+}, 'two-factor');
+
+export async function manageTwoFactor(input: { action: string; current_password?: string; code?: string }) {
+  'use server';
+  return call<{ secret?: string; uri?: string; recovery_codes?: string[] }>('manage_two_factor', input);
+}
+
 export async function changePassword(input: { current_password: string; new_password: string }) {
   'use server';
   return call<{ changed: true }>('change_password', input);

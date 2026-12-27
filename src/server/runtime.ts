@@ -13,7 +13,7 @@ const trustedOrigins = env.TRUSTED_ORIGINS.split(',')
   .map((o) => o.trim())
   .filter(Boolean);
 export const auth = createAuth({ db, secret: env.BETTER_AUTH_SECRET, baseURL: env.APP_URL, trustedOrigins });
-export const toralane = createToralane({ db, credentials: credentialsPort(auth) });
+export const toralane = createToralane({ db, credentials: credentialsPort(auth), secretKey: env.BETTER_AUTH_SECRET });
 
 /** The caller behind a browser session cookie, or null. */
 export async function sessionCaller(request: Request): Promise<Caller | null> {

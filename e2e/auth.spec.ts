@@ -34,7 +34,7 @@ test.describe('signing in', () => {
   });
 
   test('the REST API does not accept the browser session', async ({ page }) => {
-    await signIn(page, ACCOUNTS.admin.email, PASSWORD);
+    await signIn(page, ACCOUNTS.writer.email, PASSWORD);
     const res = await page.request.get('/api/v1/whoami');
     expect(res.status()).toBe(401);
   });

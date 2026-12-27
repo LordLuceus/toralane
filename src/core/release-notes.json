@@ -3,6 +3,10 @@
     "version": "0.3.0",
     "date": "2026-12-27",
     "changes": [
+      "You can protect your sign-in with two-factor authentication. On the Account page, follow Manage two-factor authentication, add the setup key to an authenticator app by scanning the QR code or typing the key, and enter a code from the app. From then on, signing in asks for a code after your password.",
+      "Admins must have two-factor authentication. An admin who signs in without it is shown the setup first and can do nothing else until it is on. Tokens for agents and scripts keep working without a code.",
+      "Turning two-factor authentication on gives you ten recovery codes, shown once. Each works once in place of a code from the app. The Two-factor authentication page says how many are left and can make a new set.",
+      "An admin can reset two-factor authentication for a person who has lost their device, from that person's page under People. Agents with an admin account can do the same with the reset_two_factor action of manage_access.",
       "You can change several tasks at once. On a project's board and list, each task has a Select checkbox, each column has Select all, and the list has one checkbox for all rows. Once a task is selected, a section headed with the number selected lets you assign them, set the priority, add or remove a label, set or clear the due date, move them to a column, or archive them.",
       "After a change to several tasks, one message says how many were changed. Tasks that could not be changed are listed with the reason and stay selected.",
       "For agents, update_task, move_task and archive_task take tasks, a list of task ids, in place of task, and answer with a result for each task. update_task also takes add_labels and remove_labels, which leave a task's other labels alone.",

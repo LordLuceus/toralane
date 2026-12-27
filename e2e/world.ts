@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { test as base, expect, type Browser, type Page } from '@playwright/test';
 import pg from 'pg';
 
+import { totp } from '../src/core/totp';
 import { APP_URL, DATABASE_URL } from './env';
 
 const authFile = (name: string) => fileURLToPath(new URL(`./.auth/${name}`, import.meta.url));
@@ -120,12 +121,46 @@ export const cardsIn = (page: Page, name: string) =>
     .locator('[data-task]')
     .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.task));
 
-export async function signIn(page: Page, email: string, password = PASSWORD) {
+/** `key` is the person's authenticator key, if they have two-factor authentication on. */
+export async function signIn(page: Page, email: string, password = PASSWORD, key?: string) {
   await page.goto('/login');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
+  if (key) {
+    await page.getByLabel('Code from your authenticator app').fill(await codeFor(key));
+    await page.getByRole('button', { name: 'Sign in' }).click();
+  }
   await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
+}
+
+const lastStep = new Map<string, number>();
+/**
+ * What an authenticator app holding `key` shows. A code works once and must be newer than the
+ * last one used, so this hands out the code of the half minute before now, then of now, then of
+ * the next, and after that waits for time to catch up.
+ */
+export async function codeFor(key: string): Promise<string> {
+  const now = Math.floor(Date.now() / 30_000);
+  const step = Math.max(now - 1, (lastStep.get(key) ?? 0) + 1);
+  if (step > now + 1) await new Promise((done) => setTimeout(done, (step - 1) * 30_000 - Date.now() + 500));
+  lastStep.set(key, step);
+  return totp(key, step * 30_000);
+}
+
+/**
+ * Turns two-factor authentication on from its page (which must be showing its setup button) and
+ * returns the key and the recovery codes. `finish` is the button that leaves the codes.
+ */
+export async function setUpTwoFactor(page: Page, finish: 'Done' | 'Continue' = 'Done') {
+  await page.getByRole('button', { name: 'Set up two-factor authentication' }).click();
+  const key = await page.getByLabel('Setup key').inputValue();
+  await page.getByLabel('Code from the app').fill(await codeFor(key));
+  await page.getByRole('button', { name: 'Turn on two-factor authentication' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Recovery codes' })).toBeFocused();
+  const codes = await page.getByRole('main').getByRole('listitem').allTextContents();
+  await page.getByRole('button', { name: finish, exact: true }).click();
+  return { key, codes };
 }
 
 /** A throwaway person who can sign in, so a test can change their account without touching the shared ones. */
@@ -151,7 +186,7 @@ export async function notYetShownWhatsNew(username: string) {
 
 /** Signs in without visiting a page, so the test chooses the first page the person sees. */
 export async function signInQuietly(page: Page, email: string, password = PASSWORD) {
-  const res = await page.request.post('/api/auth/sign-in/email', { data: { email, password }, headers: { origin: APP_URL } });
+  const res = await page.request.post('/api/sign-in', { data: { email, password }, headers: { origin: APP_URL } });
   expect(res.ok(), 'signed in').toBe(true);
 }
 

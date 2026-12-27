@@ -1,6 +1,19 @@
 import type { Page } from '@playwright/test';
 
-import { ACCOUNTS, PASSWORD, announcement, answer, expect, otherBrowser, rest, routeAnnouncement, signIn, test, uniqueKey } from './world';
+import {
+  ACCOUNTS,
+  PASSWORD,
+  announcement,
+  answer,
+  expect,
+  otherBrowser,
+  rest,
+  routeAnnouncement,
+  setUpTwoFactor,
+  signIn,
+  test,
+  uniqueKey,
+} from './world';
 
 /** The table row of an account, found by its display name. */
 const row = (page: Page, name: string) => page.getByRole('row').filter({ has: page.getByRole('rowheader', { name }) });
@@ -271,8 +284,13 @@ test.describe('people', () => {
     await expect(row.getByText(`@${them.username} · admin`)).toBeVisible();
     await expect(row.getByLabel('Role')).toHaveValue('admin');
 
+    // A new admin sets up two-factor authentication first (two-factor.spec.ts), then has the powers.
     const their = await otherBrowser(browser);
-    await signIn(their, them.email);
+    await their.goto('/login');
+    await their.getByLabel('Email').fill(them.email);
+    await their.getByLabel('Password').fill(PASSWORD);
+    await their.getByRole('button', { name: 'Sign in' }).click();
+    await setUpTwoFactor(their, 'Continue');
     await expect(their.getByRole('navigation').getByRole('link', { name: 'People' })).toBeVisible();
     await their.context().close();
   });

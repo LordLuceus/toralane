@@ -140,6 +140,22 @@ const ROUTES: Route[] = [
   { method: 'POST', path: '/accounts/:username/password', op: 'manage_access', input: body((p) => ({ action: 'set_password', ...p })) },
   { method: 'POST', path: '/account/password', op: 'change_password', input: body() },
   { method: 'PATCH', path: '/account', op: 'update_profile', input: body() },
+  { method: 'GET', path: '/account/two-factor', op: 'manage_two_factor', input: () => ({ action: 'status' }) },
+  { method: 'POST', path: '/account/two-factor', op: 'manage_two_factor', input: body(() => ({ action: 'start' })) },
+  { method: 'POST', path: '/account/two-factor/confirm', op: 'manage_two_factor', input: body(() => ({ action: 'confirm' })) },
+  { method: 'POST', path: '/account/two-factor/disable', op: 'manage_two_factor', input: body(() => ({ action: 'disable' })) },
+  {
+    method: 'POST',
+    path: '/account/two-factor/recovery-codes',
+    op: 'manage_two_factor',
+    input: () => ({ action: 'new_recovery_codes' }),
+  },
+  {
+    method: 'POST',
+    path: '/accounts/:username/two-factor/reset',
+    op: 'manage_access',
+    input: ({ params }) => ({ action: 'reset_two_factor', ...params }),
+  },
   { method: 'PUT', path: '/accounts/:username/grants/:project', op: 'manage_access', input: body((p) => ({ action: 'set_grant', ...p })) },
   {
     method: 'DELETE',

@@ -3,7 +3,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 
-import { ACCOUNTS, expect, makePerson, notYetShownWhatsNew, rest, signInQuietly, test, type Project } from './world';
+import { ACCOUNTS, PASSWORD, codeFor, expect, makePerson, notYetShownWhatsNew, rest, signInQuietly, test, type Project } from './world';
 
 /** Every page, in a state with something on it. */
 const pages: Record<string, (page: Page, project: Project, task: string) => Promise<unknown>> = {
@@ -43,6 +43,10 @@ const pages: Record<string, (page: Page, project: Project, task: string) => Prom
   people: (page) => page.goto('/people'),
   'an account': (page) => page.goto('/people/wes'),
   account: (page) => page.goto('/account'),
+  'two-factor authentication, on': async (page) => {
+    await page.goto('/two-factor');
+    await expect(page.getByRole('button', { name: 'New recovery codes' })).toBeVisible();
+  },
   "what's new": (page) => page.goto('/whats-new'),
   'page not found': (page) => page.goto('/nowhere'),
 };
@@ -66,7 +70,7 @@ async function arrange(project: Project) {
 
 async function violations(page: Page) {
   // Let the page settle: a loading placeholder is not the page. (The h1 is there even behind a dialog.)
-  await expect(page.locator('h1')).toBeVisible();
+  await expect(page.locator('h1:visible')).toBeVisible();
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
     .analyze();
@@ -87,6 +91,39 @@ for (const scheme of ['light', 'dark'] as const) {
       const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, colorScheme: scheme });
       const page = await context.newPage();
       await page.goto('/login');
+      expect(await violations(page)).toEqual([]);
+      await context.close();
+    });
+
+    test('two-factor authentication: setup, recovery codes and the code at sign-in', async ({ browser }) => {
+      const person = await makePerson();
+      const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, colorScheme: scheme });
+      const page = await context.newPage();
+      await signInQuietly(page, person.email);
+      await page.goto('/two-factor');
+      await expect(page.getByRole('button', { name: 'Set up two-factor authentication' })).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+
+      await page.getByRole('button', { name: 'Set up two-factor authentication' }).click();
+      const key = await page.getByLabel('Setup key').inputValue();
+      await page.getByLabel('Code from the app').fill('000000');
+      await page.getByRole('button', { name: 'Turn on two-factor authentication' }).click();
+      await expect(page.getByRole('alert')).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+
+      await page.getByLabel('Code from the app').fill(await codeFor(key));
+      await page.getByRole('button', { name: 'Turn on two-factor authentication' }).click();
+      await expect(page.getByRole('button', { name: 'Copy recovery codes' })).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      await page.getByRole('button', { name: 'Sign out' }).click();
+      await page.getByLabel('Email').fill(person.email);
+      await page.getByLabel('Password').fill(PASSWORD);
+      await page.getByRole('button', { name: 'Sign in' }).click();
+      await page.getByLabel('Code from your authenticator app').fill('000000');
+      await page.getByRole('button', { name: 'Sign in' }).click();
+      await expect(page.getByRole('alert')).toBeVisible();
       expect(await violations(page)).toEqual([]);
       await context.close();
     });

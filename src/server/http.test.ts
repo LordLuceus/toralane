@@ -3,7 +3,8 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { makeWorld, type World } from '../../test/harness';
+import { clock, makeWorld, type World } from '../../test/harness';
+import { totp } from '../core/totp';
 import { CURRENT_VERSION, RELEASES } from '../core/releases';
 import { createHttp, type Http } from './http';
 
@@ -169,6 +170,37 @@ describe('REST API', () => {
       new_password: 'chosen-by-pia',
     });
     expect(changed).toMatchObject({ status: 200, body: { changed: true } });
+  });
+
+  it('sets up, shows and resets two-factor authentication', async () => {
+    await api('admin', 'POST', '/accounts', { username: 'pat', name: 'Pat', email: 'pat@example.com', password: 'pat-password' });
+    const pat = (await w.run(await w.toralane.callerFor('pat', { kind: 'system', name: 'test' }), 'create_token', { name: 'pat script' }))
+      .token;
+    const mine = async (method: string, path: string, body?: unknown) => {
+      const res = await http.handle(
+        new Request(`http://toralane.test/api/v1${path}`, {
+          method,
+          headers: { authorization: `Bearer ${pat}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+          body: body ? JSON.stringify(body) : undefined,
+        }),
+      );
+      return { status: res!.status, body: (await res!.json()) as any };
+    };
+    expect((await mine('GET', '/account/two-factor')).body).toEqual({ on: false, required: false, recovery_codes_left: 0 });
+    const started = await mine('POST', '/account/two-factor');
+    expect(started.body.secret).toMatch(/^[A-Z2-7]{32}$/);
+    expect((await mine('POST', '/account/two-factor/confirm', { code: '000000' })).status).toBe(422);
+    const done = await mine('POST', '/account/two-factor/confirm', { code: totp(started.body.secret, clock.now) });
+    expect(done.body.recovery_codes).toHaveLength(10);
+    expect((await mine('POST', '/account/two-factor/recovery-codes')).body.recovery_codes).toHaveLength(10);
+    expect((await api('admin', 'GET', '/accounts/pat')).body.account.two_factor).toBe(true);
+    expect((await mine('POST', '/account/two-factor/disable', { current_password: 'wrong' })).status).toBe(403);
+
+    const reset = await api('admin', 'POST', '/accounts/pat/two-factor/reset');
+    expect(reset.status).toBe(200);
+    expect(reset.body.account.two_factor).toBe(false);
+    expect((await mine('GET', '/account/two-factor')).body.on).toBe(false);
+    expect((await api('manager', 'POST', '/accounts/pat/two-factor/reset')).status).toBe(403);
   });
 
   it('an Idempotency-Key header makes POSTs safe to retry', async () => {
@@ -368,6 +400,8 @@ describe('MCP endpoint', () => {
     const client = await connect('writer');
     for (const title of ['One', 'Two']) await call(client, 'create_task', { project: 'WEB', title });
     const tools = (await client.listTools()).tools;
+    // Keys, codes and passwords stay out of MCP.
+    expect(tools.map((t) => t.name)).not.toContain('manage_two_factor');
     for (const name of ['update_task', 'move_task', 'archive_task']) {
       const schema = tools.find((t) => t.name === name)!.inputSchema as any;
       expect(schema.properties.tasks.type).toBe('array');

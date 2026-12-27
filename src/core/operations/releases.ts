@@ -12,6 +12,7 @@ export const getReleaseNotes = defineOperation({
   access: 'any',
   hints: READ,
   mcp: true,
+  beforeTwoFactor: true,
   input: z.strictObject({
     since: versionInput.optional().describe('Only versions newer than this one, e.g. 0.1.0'),
   }),

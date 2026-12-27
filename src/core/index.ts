@@ -19,6 +19,7 @@ import {
 } from './operations/accounts';
 import { getProject, listProjects, manageProject } from './operations/projects';
 import { getReleaseNotes } from './operations/releases';
+import { TWO_FACTOR_REQUIRED, checkSignIn, manageTwoFactor, twoFactorOn, twoFactorRequired } from './operations/two-factor';
 import {
   addComment,
   archiveTask,
@@ -59,6 +60,7 @@ export const operations: Operation<any, any>[] = [
   getReleaseNotes,
   changePassword,
   updateProfile,
+  manageTwoFactor,
   createToken,
   listTokens,
   revokeToken,
@@ -93,6 +95,11 @@ export function createToralane(deps: Deps) {
         throw new ToralaneError('permission_denied', 'This account has been deactivated. Ask an admin to reactivate it.');
       }
       const fresh: Caller = { account: toAccountInfo(row), client: caller.client };
+      // An admin who signs in must have two-factor authentication: until then their browser
+      // session can only set it up. Tokens are not sign-ins and are not asked.
+      if (caller.client.kind === 'web' && !op.beforeTwoFactor && twoFactorRequired(row) && !(await twoFactorOn(db, row.id))) {
+        throw new ToralaneError('permission_denied', TWO_FACTOR_REQUIRED);
+      }
       try {
         const parsed = op.input.parse(input ?? {});
         if (op.hints.readOnly) return await op.handler({ db, caller: fresh, deps }, parsed);
@@ -153,6 +160,13 @@ export function createToralane(deps: Deps) {
     },
 
     resolveToken: (token: string) => resolveToken(db, token),
+
+    /**
+     * Run before a password sign-in creates a session: says whether a second factor is needed
+     * and whether the code given is right. Not an operation: nobody is signed in yet.
+     */
+    checkSignIn: (input: { email: string; password: string; code?: string }) =>
+      db.transaction().execute((trx) => checkSignIn(trx, deps, input)),
   };
 }
 

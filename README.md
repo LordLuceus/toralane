@@ -11,7 +11,7 @@ An agent-first Kanban board: people use the web UI, agents use the MCP server, a
 - **Service layer:** every operation is defined once (input schema, access, handler) and reused by all three adapters.
 - **MCP server** at `/mcp` (stateless Streamable HTTP, MCP 2026-07-28): `whoami`, `list_projects`, `get_project`, `search_tasks`, `get_task`, `create_task`, `update_task`, `move_task`, `add_comment`, `edit_comment`, `delete_comment`, `archive_task`, `restore_task`, `manage_project`, `manage_access`, `get_release_notes`.
 - **REST API** at `/api/v1`, mirroring the same operations.
-- **Web UI:** everything the MCP and REST surfaces can do. Sign-in and first-run setup, project list, board with drag-and-drop, a "Move to…" menu, keyboard moves and filters kept in the address, the same tasks as a sortable list (`?view=list`), task panel, task search, project settings (details, columns, labels, archive), people (a searchable, filterable table of accounts, and a page per account for its role, project access, password and tokens), your own tokens, and a "What's new" dialog that opens once per account after each update, with a page that lists every version.
+- **Web UI:** everything the MCP and REST surfaces can do. Sign-in and first-run setup, project list, board with drag-and-drop, a "Move to…" menu, keyboard moves and filters kept in the address, the same tasks as a sortable list (`?view=list`), task panel, task search, project settings (details, columns, labels, archive), people (a searchable, filterable table of accounts, and a page per account for its role, project access, password, two-factor reset and tokens), your own tokens, two-factor authentication with an authenticator app and recovery codes (required for admins), and a "What's new" dialog that opens once per account after each update, with a page that lists every version.
 
 Later phases add dependencies, subtasks, milestones, reviewers, the self-approval rule, notifications, `claim_task`, `next_tasks`, `get_updates`, live updates and activity (P2), then attachments, the Projects and Access areas, OAuth, rate limits and the audit log (P3).
 
@@ -114,6 +114,10 @@ TORALANE_URL=https://your-host TORALANE_TOKEN=toralane_pat_... node scripts/mcp-
 | `POST /accounts/:username/password`                                   | Set a person's password (admin)                                                                                                  |
 | `POST /account/password`                                              | Change your own password (`current_password`, `new_password`)                                                                    |
 | `PATCH /account`                                                      | Change your own `name`, or your `email` with `current_password`                                                                  |
+| `GET`, `POST /account/two-factor`                                     | Whether two-factor authentication is on; start setting it up (`current_password` if it is on)                                    |
+| `POST /account/two-factor/confirm`                                    | Turn it on with a `code` from the app; answers with the recovery codes                                                           |
+| `POST /account/two-factor/disable`, `…/recovery-codes`                | Turn it off (`current_password`, not for admins); replace the recovery codes                                                     |
+| `POST /accounts/:username/two-factor/reset`                           | Turn off a person's two-factor authentication (admin)                                                                            |
 | `GET /tokens`, `POST /tokens`, `DELETE /tokens/:id`                   | Personal access tokens                                                                                                           |
 
 Errors use the fixed codes in SPEC §6.4 with the body `{ "error", "message", "current"? }`. Creating a task or adding a comment accepts an `Idempotency-Key` header, so a retry doesn't repeat it; other routes ignore the header.
@@ -190,7 +194,7 @@ docker compose up -d --wait
 rm /root/restore.dump
 ```
 
-The backups don't include the server's `.env`. With a new `BETTER_AUTH_SECRET`, everyone has to sign in again.
+The backups don't include the server's `.env`. With a new `BETTER_AUTH_SECRET`, everyone has to sign in again, and codes from authenticator apps stop working: people with two-factor authentication sign in with a recovery code and set it up again, or an admin resets it for them.
 
 ### Moving a project between instances
 

@@ -89,6 +89,12 @@ declare module "virtual:file-routes" {
       $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/search"), Extract<"route", keyof typeof import("./src/routes/search")>>>;
     },
     {
+      path: "/two-factor";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/two-factor"), Extract<"default", keyof typeof import("./src/routes/two-factor")>>>;
+      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/two-factor"), Extract<"route", keyof typeof import("./src/routes/two-factor")>>>;
+    },
+    {
       path: "/whats-new";
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/whats-new"), Extract<"default", keyof typeof import("./src/routes/whats-new")>>>;
@@ -161,6 +167,14 @@ declare module "virtual:file-routes" {
       page: true;
       $component: FileRouteLazyRef<Pick<typeof import("./src/routes/whats-new"), Extract<"default", keyof typeof import("./src/routes/whats-new")>>>;
       $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/whats-new"), Extract<"route", keyof typeof import("./src/routes/whats-new")>>>;
+      children?: undefined;
+    },
+    {
+      path: "/two-factor";
+      id: "/two-factor";
+      page: true;
+      $component: FileRouteLazyRef<Pick<typeof import("./src/routes/two-factor"), Extract<"default", keyof typeof import("./src/routes/two-factor")>>>;
+      $$route: FileRouteEagerRef<Pick<typeof import("./src/routes/two-factor"), Extract<"route", keyof typeof import("./src/routes/two-factor")>>>;
       children?: undefined;
     },
     {

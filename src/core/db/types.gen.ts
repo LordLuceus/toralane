@@ -128,6 +128,22 @@ export interface TaskReference {
   source_task_id: string;
 }
 
+export interface TwoFactor {
+  account_id: string;
+  enabled_at: Timestamp | null;
+  failed_attempts: Generated<number>;
+  last_step: number | null;
+  locked_until: Timestamp | null;
+  pending_secret: string | null;
+  secret: string | null;
+}
+
+export interface RecoveryCode {
+  account_id: string;
+  code_hash: string;
+  used_at: Timestamp | null;
+}
+
 export interface TaskLabel {
   label_id: string;
   task_id: string;
@@ -144,5 +160,7 @@ export interface DB {
   project_grant: ProjectGrant;
   task: Task;
   task_label: TaskLabel;
+  recovery_code: RecoveryCode;
   task_reference: TaskReference;
+  two_factor: TwoFactor;
 }

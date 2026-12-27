@@ -20,6 +20,8 @@ export interface AccountRow {
   is_agent: boolean;
   active: boolean;
   grants: { project: string; level: 'read' | 'write' }[];
+  /** Whether signing in asks them for a code after the password. */
+  two_factor: boolean;
 }
 export interface AccountList {
   accounts: AccountRow[];

@@ -9,6 +9,7 @@ import * as m003 from './migrations/003_comment_edited_at';
 import * as m004 from './migrations/004_comment_deleted_at';
 import * as m005 from './migrations/005_account_seen_release';
 import * as m006 from './migrations/006_task_reference';
+import * as m007 from './migrations/007_two_factor';
 
 export type Db = Kysely<DB>;
 
@@ -29,6 +30,7 @@ const migrations: Record<string, Migration> = {
   '004_comment_deleted_at': m004,
   '005_account_seen_release': m005,
   '006_task_reference': m006,
+  '007_two_factor': m007,
 };
 
 export async function migrateToLatest(db: Kysely<any>): Promise<void> {

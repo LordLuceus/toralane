@@ -56,6 +56,10 @@ export interface Deps {
      */
     updateUser(authUserId: string, change: { email?: string; name?: string }, keepSession?: string): Promise<void>;
   };
+  /** Encrypts the authenticator keys of two-factor sign-in at rest. Changing it makes them unreadable. */
+  secretKey?: string;
+  /** The time in milliseconds; tests of time-based codes set it. */
+  now?: () => number;
 }
 
 export interface Ctx {
@@ -78,6 +82,8 @@ export interface Operation<S extends z.ZodType = z.ZodType, O = unknown> {
   hints: { readOnly: boolean; destructive: boolean; idempotent: boolean };
   /** Exposed as an MCP tool. REST and server functions can call every operation. */
   mcp: boolean;
+  /** Open to an admin's browser session that has yet to set up two-factor authentication. */
+  beforeTwoFactor?: boolean;
   handler(ctx: Ctx, input: z.output<S>): Promise<O>;
 }
 

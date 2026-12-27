@@ -7,6 +7,7 @@ import type { Account } from '../db/types.gen';
 import { ToralaneError } from '../errors';
 import { CURRENT_VERSION } from '../releases';
 import { decodeCursor, encodeCursor, nameInput, pageInput, projectKeyInput, usernameInput } from '../shared';
+import { removeTwoFactor, twoFactorAmong, twoFactorOn, twoFactorRequired } from './two-factor';
 import { READ, ROLES, defineOperation, type AccountInfo, type Caller, type ClientInfo, type Ctx, type Deps, type Role } from '../types';
 
 export function toAccountInfo(row: Selectable<Account>): AccountInfo {
@@ -31,6 +32,7 @@ export const whoami = defineOperation({
   access: 'any',
   hints: READ,
   mcp: true,
+  beforeTwoFactor: true,
   input: z.strictObject({}),
   async handler(ctx) {
     const { account, client } = ctx.caller;
@@ -43,6 +45,7 @@ export const whoami = defineOperation({
       .orderBy('p.key');
     if (byRole === 'none') q = q.where('g.level', 'is not', null);
     const projects = await q.execute();
+    const row = await ctx.db.selectFrom('account').select(['role', 'auth_user_id']).where('id', '=', account.id).executeTakeFirstOrThrow();
     return {
       username: account.username,
       name: account.name,
@@ -50,6 +53,8 @@ export const whoami = defineOperation({
       role: account.role,
       is_agent: account.is_agent,
       client: client.name,
+      // Whether a code is asked for after the password at sign-in, and whether this account must have that on.
+      two_factor: { on: await twoFactorOn(ctx.db, account.id), required: twoFactorRequired(row) },
       can: {
         create_projects: account.role !== 'member',
         configure_projects: account.role !== 'member',
@@ -98,6 +103,7 @@ const actions = z.discriminatedUnion('action', [
     ...pageInput,
   }),
   z.object({ action: z.literal('get_account'), username: usernameInput }),
+  z.object({ action: z.literal('reset_two_factor'), username: usernameInput }),
 ]);
 
 const isOffset = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
@@ -115,8 +121,13 @@ async function grantsOf(ctx: Ctx, rows: Selectable<Account>[]) {
         .orderBy('p.key')
         .execute()
     : [];
+  const twoFactor = await twoFactorAmong(
+    ctx.db,
+    rows.map((r) => r.id),
+  );
   return (row: Selectable<Account>) => ({
     ...publicAccount(toAccountInfo(row)),
+    two_factor: twoFactor.has(row.id),
     grants: grants.filter((g) => g.account_id === row.id).map((g) => ({ project: g.project, level: g.level as 'read' | 'write' })),
   });
 }
@@ -303,7 +314,8 @@ export const manageAccess = defineOperation({
     'set_password (username, password: replaces the password of a person who has an email and signs out their browser sessions; their tokens keep working), ' +
     'update_account (username, and name or email or both: changes the display name or the email; a new email also becomes the address the person signs in with and signs out their browser sessions; email null removes it from an account that does not sign in), ' +
     'set_grant (username, project, level: read, write or none), list_accounts (accounts with their grants, a page at a time in username order; narrow with text, role, is_agent and active; `total` counts every match), ' +
-    'get_account (username: one account with its grants).',
+    'get_account (username: one account with its grants), ' +
+    'reset_two_factor (username: turns off two-factor authentication for a person who has lost their authenticator and recovery codes; an admin meets the setup again at their next page).',
   access: 'admin',
   hints: { readOnly: false, destructive: true, idempotent: false },
   mcp: true,
@@ -363,6 +375,17 @@ export const manageAccess = defineOperation({
       case 'get_account': {
         const row = await findAccount(ctx, input.username);
         return { account: (await grantsOf(ctx, [row]))(row) };
+      }
+      case 'reset_two_factor': {
+        const target = await findAccount(ctx, input.username);
+        if (target.id === ctx.caller.account.id) {
+          throw new ToralaneError(
+            'permission_denied',
+            'No admin can reset their own two-factor authentication. Set it up again on the Two-factor authentication page, or ask another admin.',
+          );
+        }
+        await removeTwoFactor(ctx.db, target.id);
+        return { account: (await grantsOf(ctx, [target]))(target) };
       }
       case 'create_account':
         return { account: publicAccount(await insertAccount(ctx.db, ctx.deps, input)) };

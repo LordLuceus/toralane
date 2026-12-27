@@ -41,13 +41,16 @@ export const fakeCredentials = {
   },
 };
 
+/** The time as the service layer sees it: tests of codes that change every half minute move it on. */
+export const clock = { now: Date.now() };
+
 let shared: { db: Db; toralane: Toralane } | undefined;
 
 export async function testToralane(): Promise<{ db: Db; toralane: Toralane }> {
   if (!shared) {
     const { db } = createDb(TEST_DATABASE_URL);
     await migrateToLatest(db);
-    shared = { db, toralane: createToralane({ db, credentials: fakeCredentials }) };
+    shared = { db, toralane: createToralane({ db, credentials: fakeCredentials, secretKey: 'a secret for tests', now: () => clock.now }) };
   }
   return shared;
 }
@@ -62,6 +65,7 @@ if (!testDbName.endsWith('_test')) {
 export async function resetDb(db: Db): Promise<void> {
   await sql`truncate account, project, board_column, label, task, task_label,
     comment, project_grant, access_token, idempotency_key cascade`.execute(db);
+  clock.now = Date.now();
   fakeCredentials.passwords.clear();
   fakeCredentials.users.clear();
   fakeCredentials.signOuts.length = 0;

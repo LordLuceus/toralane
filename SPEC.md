@@ -173,7 +173,7 @@ Two limits follow from the account model:
 - Two patterns are supported:
   - **Delegated:** a person connects their agent to their own account.
   - **Dedicated:** an admin creates an account for an agent, such as `triage-bot`.
-- An account can carry an `is_agent` flag. It only adds a badge in the UI and has no effect on authorisation.
+- An account can carry an `is_agent` flag. It only adds a badge in the UI and has no effect on authorisation. The rule that admins must have two-factor authentication (§5.4) does not look at the flag either: it applies to signing in with a password, in a browser, and an account that works through tokens alone has no sign-in to protect.
 
 ### 5.2 Roles and grants
 
@@ -221,7 +221,7 @@ Every account has one role, set by an admin:
 
 | Method                | Used by                       | Details                                                                                                |
 | --------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Browser session       | Humans in the web UI          | Email and password, or OIDC single sign-on.                                                            |
+| Browser session       | Humans in the web UI          | Email and password, then a code if two-factor authentication is on. OIDC single sign-on is not built.  |
 | OAuth 2.1             | Agents on a delegated account | The user approves the MCP client in a browser.                                                         |
 | Personal access token | Headless agents               | Created by the account owner or an admin, shown once, stored hashed, revocable, 90-day default expiry. |
 
@@ -230,6 +230,17 @@ Tokens carry the account's full permissions. They can't be narrowed in v1 (see o
 **Passwords.** A person changes their own password with the current one (Account page, `POST /account/password`). An admin can set a new password for any account that has an email (People page, the `set_password` action of `manage_access`); this is how a forgotten password is recovered until email exists. Either way the account's other browser sessions are signed out and its tokens keep working. Changing your own password is not an MCP tool, so that passwords stay out of model context. A "forgot password" link that emails a reset link needs outgoing email and comes with it.
 
 **Name and email.** An account's display name and email can be changed; its username cannot. An admin changes them for any account (People page, the `update_account` action of `manage_access`). Each person changes their own on the Account page (`PATCH /account`): the name freely, the email with their current password, which is why that is not an MCP tool. The email is the address a person signs in with, so a change is applied to the sign-in as well, is refused if another account has the address (capitals are ignored), and signs the person out of their browser sessions, except the one they made the change in. The password and tokens stay as they are. The email of an account that signs in cannot be removed; an account that only uses tokens may have none.
+
+**Two-factor authentication.** A person can add a second step to their sign-in: a six-digit code from an authenticator app (TOTP, RFC 6238: SHA-1, six digits, 30 seconds, one step either side accepted).
+
+- **Setting up** is on the Two-factor authentication page, reached from the Account page (`manage_two_factor`; REST `GET` and `POST /account/two-factor`, `POST /account/two-factor/confirm`). Starting gives a setup key, shown as a QR code and as text to type or copy. It is on only once a code from the app has been entered, so a mistyped key locks nobody out.
+- **Recovery codes.** Turning it on gives ten single-use codes, shown once, with a button to copy them. One can be typed in place of the app's code at sign-in and is then spent. The page says how many are left and can make a new set, which stops the old ones working (`POST /account/two-factor/recovery-codes`).
+- **Signing in.** The page asks for the code after the password, before any session exists: the password alone never opens a session, and a wrong password gets the same answer whether or not the account has two-factor authentication. A code works once. After five wrong codes in a row the account takes no codes for 15 minutes.
+- **Turning it off, or setting it up on a new device,** asks for the current password (`POST /account/two-factor/disable`; `current_password` on `POST /account/two-factor`). A new device gets a new key and new recovery codes; the old device works until the new one is confirmed.
+- **Admins must have it.** An admin who signs in without it is shown the setup in place of every page, and the service layer refuses their browser session every other operation until it is on. This applies to sessions that are already open when someone is made an admin or the rule arrives with an update. Making someone an admin does not need them to have it first. An admin cannot turn theirs off, only set it up again. The rule is about password sign-ins: personal access tokens and OAuth clients work without a second factor, for admins too, so agents are not affected.
+- **Losing the device.** An admin can reset another account's two-factor authentication (People page, the `reset_two_factor` action of `manage_access`, `POST /accounts/:username/two-factor/reset`), which turns it off; nobody can reset their own. A sole admin who loses both the device and the recovery codes has to remove their row from the `two_factor` table in the database.
+- **Storage.** The key is encrypted with a key derived from `BETTER_AUTH_SECRET` (after a change of that secret the keys cannot be read: codes from the app stop working, recovery codes still work, and setting up again repairs it). Recovery codes are stored hashed, like tokens.
+- `manage_two_factor` is not an MCP tool, so keys, codes and passwords stay out of model context. Whether an account has it on is not secret: `whoami` and the account actions of `manage_access` report it as `two_factor`.
 
 ### 5.5 Attribution
 
