@@ -5,6 +5,7 @@ import { assertAccess, atLeast, projectAccess, requireProject, roleAccess, type 
 import { ToralaneError } from '../errors';
 import { dateInput, decodeCursor, encodeCursor, idempotent, pageInput, projectKeyInput, taskIdInput } from '../shared';
 import { CATEGORIES, PRIORITIES, READ, defineOperation, type Category, type Ctx, type Priority } from '../types';
+import { referencesOf, syncReferences } from '../references';
 import { listColumns, projectDetail, type ColumnRow } from './projects';
 
 // --- Reading tasks ----------------------------------------------------------
@@ -330,6 +331,7 @@ export const createTask = defineOperation({
         .returning('id')
         .executeTakeFirstOrThrow();
       if (input.labels?.length) await setLabels(ctx, row.id, project, input.labels);
+      if (input.description) await syncReferences(ctx.db, sql`t.id = ${row.id}`);
       return { task: summary(await reload(ctx, row.id)), warnings: await wipWarnings(ctx, column) };
     });
   },
@@ -340,7 +342,8 @@ export const getTask = defineOperation({
   title: 'Get task',
   description:
     'Return a full task: description, assignee, labels, blocked reason and its most recent comments. ' +
-    'Each comment has the `id` that edit_comment and delete_comment take, and `edited_at` if its text was changed.',
+    'Each comment has the `id` that edit_comment and delete_comment take, and `edited_at` if its text was changed. ' +
+    '`references` are the tasks whose ids appear in the description or comments, and `mentioned_in` the tasks whose text names this one; write an id such as WEB-142 in a description or comment to connect two tasks.',
   access: 'read',
   hints: READ,
   mcp: true,
@@ -358,6 +361,8 @@ export const getTask = defineOperation({
       .execute();
     return {
       ...full(task),
+      // Tasks this one names in its description or comments, and tasks that name it.
+      ...(await referencesOf(ctx, task)),
       comments: comments
         .reverse()
         .map((c) => ({ ...c, created_at: c.created_at.toISOString(), edited_at: c.edited_at?.toISOString() ?? null })),
@@ -404,6 +409,7 @@ export const updateTask = defineOperation({
       })
       .where('id', '=', task.uuid)
       .execute();
+    if (input.description !== undefined) await syncReferences(ctx.db, sql`t.id = ${task.uuid}`);
     return { task: summary(await reload(ctx, task.uuid)), warnings: [] as string[] };
   },
 });
@@ -525,11 +531,7 @@ export const addComment = defineOperation({
         .values({ task_id: task.uuid, author_id: ctx.caller.account.id, body: input.body })
         .returning(['id', 'created_at'])
         .executeTakeFirstOrThrow();
-      await ctx.db
-        .updateTable('task')
-        .set({ updated_at: sql`clock_timestamp()` })
-        .where('id', '=', task.uuid)
-        .execute();
+      await touchTask(ctx, task);
       return {
         comment: {
           id: row.id,
@@ -564,12 +566,15 @@ async function requireComment(ctx: Ctx, id: string) {
   return { comment, task, access, mine: comment.author_id === ctx.caller.account.id };
 }
 
-const touchTask = (ctx: Ctx, task: TaskRow) =>
-  ctx.db
+/** After a comment is added, edited or deleted: the task counts as updated, and may name other tasks now. */
+async function touchTask(ctx: Ctx, task: TaskRow) {
+  await ctx.db
     .updateTable('task')
     .set({ updated_at: sql`clock_timestamp()` })
     .where('id', '=', task.uuid)
     .execute();
+  await syncReferences(ctx.db, sql`t.id = ${task.uuid}`);
+}
 
 export const editComment = defineOperation({
   name: 'edit_comment',

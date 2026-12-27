@@ -1,5 +1,5 @@
 import { Dialog } from '@kobalte/core/dialog';
-import { useBeforeLeave } from '@solidjs/router';
+import { useBeforeLeave, useLocation } from '@solidjs/router';
 import { For, Loading, Show, createEffect, createMemo, createSignal, onSettled } from 'solid-js';
 
 import { getSession, getTask } from '../../lib/api';
@@ -33,6 +33,9 @@ function CommentItem(props: {
   number: number;
   canEdit: boolean;
   canDelete: boolean;
+  /** The tasks the comment may name, which become links. */
+  tasks: { id: string; title: string }[];
+  taskHref: (id: string) => string;
   onDirty: (id: string, dirty: boolean) => void;
   onDeleted: (id: string) => void;
 }) {
@@ -103,7 +106,7 @@ function CommentItem(props: {
         when={editing()}
         fallback={
           <>
-            <Markdown text={props.comment.body} />
+            <Markdown text={props.comment.body} tasks={props.tasks} taskHref={props.taskHref} />
             <Show when={props.canEdit || props.canDelete}>
               <div class="mt-2 flex justify-end gap-2">
                 <Show when={props.canEdit}>
@@ -157,6 +160,15 @@ function TaskForm(props: {
   unsavedText: string;
 }) {
   const announce = useAnnounce();
+  // Where a mentioned task opens: in this panel, keeping the board's filters, or on its own board.
+  const location = useLocation();
+  const taskHref = (id: string) => {
+    const project = id.slice(0, id.lastIndexOf('-'));
+    if (project !== props.board.project.key) return `/p/${project}?task=${id}`;
+    const query = new URLSearchParams(location.search);
+    query.set('task', id);
+    return `/p/${project}?${query}`;
+  };
   const canWrite = () => props.board.project.access !== 'read' && !props.task.archived;
   const assignable = () => props.board.project.members.filter((m) => m.access !== 'read');
 
@@ -439,7 +451,7 @@ function TaskForm(props: {
           when={editing()}
           fallback={
             <Show when={props.task.description} fallback={<p class="mt-1 text-sm text-muted">No description.</p>}>
-              <Markdown class="mt-1" text={props.task.description} />
+              <Markdown class="mt-1" text={props.task.description} tasks={props.task.references} taskHref={taskHref} />
             </Show>
           }
         >
@@ -466,6 +478,25 @@ function TaskForm(props: {
         </Show>
       </section>
 
+      {/* The other end of a mention: tasks whose description or comments name this one. */}
+      <Show when={props.task.mentioned_in.length > 0}>
+        <section>
+          <h3 class="label">Mentioned in ({props.task.mentioned_in.length})</h3>
+          <ul class="mt-1 flex flex-col gap-1 text-sm">
+            <For each={props.task.mentioned_in} keyed={(t) => t.id}>
+              {(t) => (
+                <li>
+                  <a class="text-accent underline" href={taskHref(t().id)} noscroll>
+                    {`${t().id}: ${t().title}`}
+                  </a>
+                  {` · ${t().column}${t().archived ? ' · archived' : ''}`}
+                </li>
+              )}
+            </For>
+          </ul>
+        </section>
+      </Show>
+
       <section>
         <h3 id="tp-comments" tabindex="-1" class="label">
           Comments ({props.task.comments.length})
@@ -478,6 +509,8 @@ function TaskForm(props: {
                 number={i() + 1}
                 canEdit={canWrite() && isMine(c())}
                 canDelete={canWrite() && (isMine(c()) || canDeleteAny())}
+                tasks={props.task.references}
+                taskHref={taskHref}
                 onDirty={commentDirty}
                 onDeleted={(id) => (deleted = id)}
               />
@@ -577,6 +610,18 @@ export function TaskPanel(props: { id: string; board: BoardData; onClose: () => 
     // When another task opens in this panel, start at its heading instead of the top of the page.
     setTimeout(() => document.activeElement === document.body && heading.isConnected && heading.focus(), 100);
   };
+  // When another task opens in the panel from a link inside it (a mention), that link has gone
+  // with the old task and focus with it: start at the heading. Opened from a card, focus is still
+  // on the card and stays there.
+  createEffect(
+    () => {
+      const r = result();
+      return r?.ok ? r.data.id : undefined;
+    },
+    (id, before) => {
+      if (id && before && id !== before && document.activeElement === document.body) heading.focus();
+    },
+  );
   const onEscape = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
     e.preventDefault();

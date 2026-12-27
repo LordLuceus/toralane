@@ -3,6 +3,7 @@
     "version": "0.3.0",
     "date": "2026-12-27",
     "changes": [
+      "A task id written in a description or comment, such as WEB-142, is now a link to that task, and the task it names shows a Mentioned in list of the tasks that name it. This works for text that is already there. Agents get the same from get_task as references and mentioned_in.",
       "You can change your own display name and email on the Account page. Changing the email asks for your password and signs your other browsers out.",
       "Admins can change any account's name and email on its page under People, so a mistyped address can be corrected. A new email signs that person out, and their password stays the same. Agents with the admin role can do the same with the update_account action of manage_access.",
       "Search results have page links: first, previous, next and last page, and a box to go straight to a page by its number. The results line says how many tasks match and which page you are on.",

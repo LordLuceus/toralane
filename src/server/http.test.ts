@@ -77,7 +77,7 @@ describe('REST API', () => {
     expect(paged.body).toMatchObject({ total: 1, page: 1, pages: 1 });
 
     const got = await api('reader', 'GET', '/tasks/WEB-1');
-    expect(got.body).toMatchObject({ id: 'WEB-1', title: 'Via REST', comments: [] });
+    expect(got.body).toMatchObject({ id: 'WEB-1', title: 'Via REST', comments: [], references: [], mentioned_in: [] });
 
     const patched = await api('writer', 'PATCH', '/tasks/WEB-1', { priority: 'high' });
     expect(patched.body.task).toMatchObject({ priority: 'high', version: 2 });

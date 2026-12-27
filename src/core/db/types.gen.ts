@@ -122,6 +122,12 @@ export interface Task {
   version: Generated<number>;
 }
 
+export interface TaskReference {
+  project_key: string;
+  seq: number;
+  source_task_id: string;
+}
+
 export interface TaskLabel {
   label_id: string;
   task_id: string;
@@ -138,4 +144,5 @@ export interface DB {
   project_grant: ProjectGrant;
   task: Task;
   task_label: TaskLabel;
+  task_reference: TaskReference;
 }

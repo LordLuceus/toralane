@@ -7,6 +7,7 @@ import { z } from 'zod';
 
 import type { Db } from './db/client';
 import { ToralaneError } from './errors';
+import { syncReferences } from './references';
 import { CURRENT_VERSION } from './releases';
 
 const row = z.record(z.string(), z.unknown());
@@ -203,6 +204,8 @@ export async function importProject(db: Db, input: unknown, options: { createAcc
     await insert('task_label', data.task_labels);
     await insert('comment', data.comments);
     await insert('project_grant', data.grants);
+    // Not exported: the references are found again in the text.
+    await syncReferences(trx, sql`t.project_id = ${String(data.project.id)}`);
 
     return { project: key, tasks: data.tasks.length, comments: data.comments.length, created_accounts: missing.map((a) => a.username) };
   });

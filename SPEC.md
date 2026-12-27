@@ -105,6 +105,14 @@ Managers and admins can add, rename, reorder, and remove columns per project. Ea
 - Cross-project dependencies are allowed. Creating one needs write on the blocked task's project and read on the blocker's.
 - A user without access to the blocker's project sees only "blocked by 1 task you can't access".
 
+**Task references.** Separate from dependencies, and with no effect on them: a task id written in a description or comment (`WEB-142`: the project key in capitals, a hyphen, the number, as a whole word) connects the two tasks.
+
+- Where the text is shown, the id is a link to the task, named by the id and the task's title. Ids inside code are left as text.
+- The task that is named lists the tasks that name it under "Mentioned in", so the connection can be followed from both ends.
+- References are read from the text itself, so they follow every edit, need no separate upkeep, and cover text written before the feature existed. A task named before it exists is linked once it does.
+- A task in a project the reader can't see, or in an archived project, stays plain text and is not listed (5.3).
+- `get_task` returns both ends: `references` and `mentioned_in`, each entry the task's id, title, column and whether it is archived.
+
 ### 4.5 Milestones
 
 - A milestone belongs to one project and has a name, an optional description, an optional target date, and a status of `open` or `closed`.
@@ -250,31 +258,31 @@ Every activity event records the account, the client (web UI, OAuth client name,
 
 The access column shows the minimum needed. `read` and `write` mean a grant at that level or a higher role, and `manager` means manager or admin.
 
-| Tool                | Access  | Purpose                                                                                                                                                            |
-| ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `whoami`            | any     | Return the account, its role, and its access to each project.                                                                                                      |
-| `list_projects`     | read    | List accessible projects.                                                                                                                                          |
-| `get_project`       | read    | Return columns with categories, labels, milestones with progress, members, settings, and project-level attachment metadata.                                        |
-| `search_tasks`      | read    | Filter by project, column, category, assignee, reviewer, label, milestone, priority, blocked state, text, or updated-since.                                        |
-| `get_task`          | read    | Return the full task: description, reviewer, subtasks, dependencies, recent comments, and attachment metadata.                                                     |
-| `next_tasks`        | read    | Return unblocked tasks in `ready` columns, assigned to the caller or unassigned, ordered by priority then position. Accepts a `milestone` filter.                  |
-| `get_updates`       | read    | Return activity since a cursor, optionally limited to events that involve the caller: assigned, mentioned, review requested, review outcome, or a blocker cleared. |
-| `get_attachment`    | read    | Return an attachment's content or a download link.                                                                                                                 |
-| `create_task`       | write   | Create a task, optionally with `reviewer`, `milestone`, `blocked_by`, and a `subtasks` array. Accepts `idempotency_key`.                                           |
-| `update_task`       | write   | Patch title, description, assignee, reviewer, labels, milestone, priority, or due date. Accepts `expected_version`.                                                |
-| `move_task`         | write   | Move to a column (by name or category) and position. Takes `blocked_reason` for `blocked` columns and an optional `reviewer` for `review` columns.                 |
-| `claim_task`        | write   | Atomically assign the task to the caller and move it to the first `active` column. Fails with `conflict` if someone else holds it.                                 |
-| `add_comment`       | write   | Add a Markdown comment. Accepts `idempotency_key`.                                                                                                                 |
-| `edit_comment`      | write   | Replace the text of a comment the caller wrote, by comment id. The comment is marked with `edited_at`.                                                             |
-| `delete_comment`    | write   | Delete a comment, by comment id (it is hidden, not removed from the database): the caller's own, or anyone's for a manager or admin.                               |
-| `set_dependencies`  | write   | Add or remove blockers on an existing task.                                                                                                                        |
-| `add_attachment`    | write   | Attach a file to a task. Attaching to a project needs manager.                                                                                                     |
-| `remove_attachment` | write   | Soft-delete a task attachment. Project-level attachments need manager.                                                                                             |
-| `archive_task`      | write   | Archive a task. A manager or admin can restore it.                                                                                                                 |
-| `restore_task`      | manager | Restore an archived task to the bottom of the column it was archived from (top of a done column).                                                                  |
-| `manage_project`    | manager | Create, update, archive, or restore projects, columns, labels, and milestones, and change project settings.                                                        |
-| `manage_access`     | admin   | Create or deactivate accounts, set roles, set grants, set a person's password, and change an account's name or email.                                              |
-| `get_release_notes` | any     | Return the running version and what changed in each version, newest first; `since` limits it to newer versions.                                                    |
+| Tool                | Access  | Purpose                                                                                                                                                                                         |
+| ------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `whoami`            | any     | Return the account, its role, and its access to each project.                                                                                                                                   |
+| `list_projects`     | read    | List accessible projects.                                                                                                                                                                       |
+| `get_project`       | read    | Return columns with categories, labels, milestones with progress, members, settings, and project-level attachment metadata.                                                                     |
+| `search_tasks`      | read    | Filter by project, column, category, assignee, reviewer, label, milestone, priority, blocked state, text, or updated-since.                                                                     |
+| `get_task`          | read    | Return the full task: description, reviewer, subtasks, dependencies, recent comments, attachment metadata, the tasks its text names (`references`) and the tasks that name it (`mentioned_in`). |
+| `next_tasks`        | read    | Return unblocked tasks in `ready` columns, assigned to the caller or unassigned, ordered by priority then position. Accepts a `milestone` filter.                                               |
+| `get_updates`       | read    | Return activity since a cursor, optionally limited to events that involve the caller: assigned, mentioned, review requested, review outcome, or a blocker cleared.                              |
+| `get_attachment`    | read    | Return an attachment's content or a download link.                                                                                                                                              |
+| `create_task`       | write   | Create a task, optionally with `reviewer`, `milestone`, `blocked_by`, and a `subtasks` array. Accepts `idempotency_key`.                                                                        |
+| `update_task`       | write   | Patch title, description, assignee, reviewer, labels, milestone, priority, or due date. Accepts `expected_version`.                                                                             |
+| `move_task`         | write   | Move to a column (by name or category) and position. Takes `blocked_reason` for `blocked` columns and an optional `reviewer` for `review` columns.                                              |
+| `claim_task`        | write   | Atomically assign the task to the caller and move it to the first `active` column. Fails with `conflict` if someone else holds it.                                                              |
+| `add_comment`       | write   | Add a Markdown comment. Accepts `idempotency_key`.                                                                                                                                              |
+| `edit_comment`      | write   | Replace the text of a comment the caller wrote, by comment id. The comment is marked with `edited_at`.                                                                                          |
+| `delete_comment`    | write   | Delete a comment, by comment id (it is hidden, not removed from the database): the caller's own, or anyone's for a manager or admin.                                                            |
+| `set_dependencies`  | write   | Add or remove blockers on an existing task.                                                                                                                                                     |
+| `add_attachment`    | write   | Attach a file to a task. Attaching to a project needs manager.                                                                                                                                  |
+| `remove_attachment` | write   | Soft-delete a task attachment. Project-level attachments need manager.                                                                                                                          |
+| `archive_task`      | write   | Archive a task. A manager or admin can restore it.                                                                                                                                              |
+| `restore_task`      | manager | Restore an archived task to the bottom of the column it was archived from (top of a done column).                                                                                               |
+| `manage_project`    | manager | Create, update, archive, or restore projects, columns, labels, and milestones, and change project settings.                                                                                     |
+| `manage_access`     | admin   | Create or deactivate accounts, set roles, set grants, set a person's password, and change an account's name or email.                                                                           |
+| `get_release_notes` | any     | Return the running version and what changed in each version, newest first; `since` limits it to newer versions.                                                                                 |
 
 **`blocked_by` rules**
 
@@ -363,7 +371,7 @@ Errors use a small fixed set of codes: `not_found`, `permission_denied`, `confli
 
 - **Board view:** columns with drag-and-drop cards. Cards show ID, title, assignee, labels, milestone, priority, subtask progress, and a blocked indicator. Cards in a review column also show the reviewer.
 - **List view:** the same data as a sortable, filterable table. It is a complete alternative to the board.
-- **Task panel:** opens beside the board with the description, assignee, reviewer, subtasks, dependencies, attachments, comments, and activity.
+- **Task panel:** opens beside the board with the description, assignee, reviewer, subtasks, dependencies, the tasks that mention this one, attachments, comments, and activity.
 - **Filter bar:** filters by assignee, reviewer, label, milestone, priority, blocked state, and text. Filters are saved in the URL.
 - **Inbox:** assignments, mentions, review requests, and review outcomes, each linking to its task.
 - **Milestones page:** one per project, listing milestones with progress and target dates.

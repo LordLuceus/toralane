@@ -24,7 +24,7 @@ async function populate() {
     due_date: '2027-01-15',
   });
   await w.run(w.writer, 'create_task', { project: 'WEB', title: 'Second', assignee: 'wes' });
-  await w.run(w.writer, 'create_task', { project: 'WEB', title: 'Third' });
+  await w.run(w.writer, 'create_task', { project: 'WEB', title: 'Third', description: 'Follows WEB-1' });
   await w.run(w.writer, 'move_task', { task: 'WEB-2', column: 'Blocked', blocked_reason: 'Waiting' });
   await w.run(w.writer, 'add_comment', { task: 'WEB-1', body: 'On it' });
   const { comment } = await w.run(w.manager, 'add_comment', { task: 'WEB-1', body: 'Thanx' });
@@ -66,6 +66,9 @@ describe('project export and import', () => {
     expect(result).toEqual({ project: 'WEB', tasks: 3, comments: 3, created_accounts: [] });
 
     expect(await snapshotOf()).toEqual(before);
+    // Mentions of one task in another are found again in the imported text.
+    const admin = await w.toralane.callerFor('maya', { kind: 'system', name: 'test' });
+    expect((await w.run(admin, 'get_task', { task: 'WEB-1' })).mentioned_in.map((t: any) => t.id)).toEqual(['WEB-3']);
     // Numbering carries on where the source left off.
     const wes = await w.toralane.callerFor('wes', { kind: 'system', name: 'test' });
     expect((await w.run(wes, 'create_task', { project: 'WEB', title: 'Fourth' })).task.id).toBe('WEB-4');

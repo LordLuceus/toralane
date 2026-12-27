@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import { ACCOUNTS, announcement, answer, card, cardLink, cardsIn, expect, rest, test, type Project } from './world';
+import { ACCOUNTS, announcement, answer, makeProject, card, cardLink, cardsIn, expect, rest, test, type Project } from './world';
 
 const panel = (page: Page) => page.getByRole('complementary');
 const leaveDialog = (page: Page, id: string) => page.getByRole('dialog', { name: `Leave ${id} without saving?` });
@@ -285,6 +285,113 @@ test.describe('task panel', () => {
     await expect(comments.first().locator('time')).toHaveText(/^\d{1,2} [A-Z][a-z]+ \d{4} at \d\d:\d\d$/);
     await expect(comments).toHaveText([/@ada.*From the API/s, /@ada.*A reply here/s]);
     await expect(comments.last().locator('em')).toHaveText('reply');
+  });
+
+  test.describe('task references', () => {
+    const mentions = (page: Page) =>
+      panel(page)
+        .locator('section', { has: page.getByRole('heading', { name: /^Mentioned in/ }) })
+        .getByRole('listitem');
+    test('a task id in a description or comment is a link, and the other task lists where it is mentioned', async ({ page, project }) => {
+      const run = await project.task('Test run', { column: 'Done' });
+      const bug = await project.task('A bug it found', {
+        column: 'Todo',
+        description: `Found while doing ${run}. Not a task: ${project.key}-99.`,
+      });
+      const other = await project.task('Another', { column: 'In Progress' });
+      await rest('POST', `/tasks/${other}/comments`, { body: `Same cause as ${bug}, and see ${run}.` });
+
+      await open(page, project, bug);
+      // The link is named by the id and the title; the sentence still reads as it was written.
+      const link = panel(page).getByRole('link', { name: `${run}: Test run` });
+      await expect(link).toHaveText(run);
+      await expect(panel(page).getByText(`Found while doing ${run}. Not a task: ${project.key}-99.`)).toBeVisible();
+      await expect(panel(page).getByRole('link', { name: new RegExp(`${project.key}-99`) })).toHaveCount(0);
+      await expect(panel(page).getByRole('heading', { name: 'Mentioned in (1)' })).toBeVisible();
+      await expect(mentions(page)).toHaveText([`${other}: Another · In Progress`]);
+
+      // Follow the link: the other task opens in the panel, without leaving the board.
+      await link.click();
+      await expect(page).toHaveURL(new RegExp(`/p/${project.key}\\?task=${run}$`));
+      await expect(panel(page).getByLabel('Title')).toHaveValue('Test run');
+      // The link that was followed has gone with the old task: focus is on the panel's heading.
+      await expect(panel(page).getByRole('heading', { name: `Task ${run}` })).toBeFocused();
+      await expect(panel(page).getByRole('heading', { name: 'Mentioned in (2)' })).toBeVisible();
+      await expect(mentions(page)).toHaveText([`${bug}: A bug it found · Todo`, `${other}: Another · In Progress`]);
+      // And back from the other end, through a comment this time.
+      await panel(page)
+        .getByRole('link', { name: `${other}: Another` })
+        .click();
+      await expect(panel(page).getByLabel('Title')).toHaveValue('Another');
+      await expect(panel(page).getByRole('heading', { name: `Task ${other}` })).toBeFocused();
+      const inComment = panel(page).getByRole('region', { name: 'Comment 1 by ada' });
+      await expect(inComment.getByRole('link')).toHaveText([bug, run]);
+      await expect(inComment.getByRole('link', { name: `${bug}: A bug it found` })).toBeVisible();
+      // A task nobody mentions has no such section.
+      await expect(panel(page).getByRole('heading', { name: /Mentioned in/ })).toHaveCount(0);
+    });
+
+    test('the links follow the text: a new mention appears, a removed one goes', async ({ page, project }) => {
+      const first = await project.task('First', { column: 'Todo' });
+      const second = await project.task('Second', { column: 'Todo' });
+      await open(page, project, second);
+      await page.getByLabel('Add a comment').fill(`Related to ${first}`);
+      await page.getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect(announcement(page)).toHaveText(`Comment added to ${second}.`);
+      await expect(panel(page).getByRole('link', { name: `${first}: First` })).toBeVisible();
+
+      await page.getByRole('button', { name: 'Edit description' }).click();
+      await page.getByLabel('Description').fill(`Blocks nothing. ${first} again.`);
+      await page.getByRole('button', { name: 'Save description' }).click();
+      await expect(panel(page).getByRole('link', { name: `${first}: First` })).toHaveCount(2);
+
+      await panel(page)
+        .getByRole('link', { name: `${first}: First` })
+        .first()
+        .click();
+      await expect(panel(page).getByRole('heading', { name: 'Mentioned in (1)' })).toBeVisible();
+    });
+
+    test('the filters stay on when a mention is followed', async ({ page, project }) => {
+      const first = await project.task('First', { column: 'Todo' });
+      const second = await project.task('Second', { column: 'Todo', description: `After ${first}` });
+      await page.goto(`/p/${project.key}?view=list&task=${second}`);
+      await panel(page)
+        .getByRole('link', { name: `${first}: First` })
+        .click();
+      await expect(page).toHaveURL(new RegExp(`view=list&task=${first}$`));
+      await expect(panel(page).getByLabel('Title', { exact: true })).toHaveValue('First');
+    });
+
+    test('a mention from another project leads to its board', async ({ page, project }) => {
+      const here = await project.task('Here', { column: 'Todo' });
+      const elsewhere = await makeProject();
+      const there = await elsewhere.task('There', { description: `Because of ${here}` });
+      await open(page, project, here);
+      await expect(mentions(page)).toHaveText([`${there}: There · Backlog`]);
+      await panel(page)
+        .getByRole('link', { name: `${there}: There` })
+        .click();
+      await expect(page).toHaveURL(new RegExp(`/p/${elsewhere.key}\\?task=${there}$`));
+      await expect(panel(page).getByLabel('Title')).toHaveValue('There');
+      await expect(panel(page).getByRole('link', { name: `${here}: Here` })).toHaveAttribute('href', `/p/${project.key}?task=${here}`);
+    });
+
+    test.describe('as a member', () => {
+      test.use({ storageState: ACCOUNTS.reader.state });
+      test('a task in a project you cannot see is plain text and is not listed', async ({ page, project }) => {
+        const here = await project.task('Here', { column: 'Todo' });
+        const hidden = await makeProject();
+        await rest('DELETE', `/accounts/${ACCOUNTS.reader.username}/grants/${hidden.key}`);
+        const secret = await hidden.task('Secret plan', { description: `Because of ${here}` });
+        await rest('PATCH', `/tasks/${here}`, { description: `Waiting for ${secret}.` });
+        await open(page, project, here);
+        await expect(panel(page).getByText(`Waiting for ${secret}.`)).toBeVisible();
+        await expect(panel(page).getByRole('link', { name: new RegExp(secret) })).toHaveCount(0);
+        await expect(panel(page).getByRole('heading', { name: /Mentioned in/ })).toHaveCount(0);
+        await expect(page.getByText('Secret plan')).toHaveCount(0);
+      });
+    });
   });
 
   test.describe('editing and deleting comments', () => {

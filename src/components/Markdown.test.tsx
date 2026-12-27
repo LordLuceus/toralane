@@ -31,6 +31,45 @@ describe('<Markdown />', () => {
     expect(el.querySelector('img')).toBeNull();
   });
 
+  describe('task ids', () => {
+    const tasks = [
+      { id: 'WEB-1', title: 'Test run' },
+      { id: 'OPS-12', title: 'Rotate <keys>' },
+    ];
+    const linked = (text: string) => {
+      const { container } = render(() => <Markdown text={text} tasks={tasks} taskHref={(id) => `/go/${id}`} />);
+      flush();
+      return container.querySelector('.prose-toralane')!;
+    };
+
+    test('become links named by id and title, which stay in this tab', () => {
+      const el = linked('Related to WEB-1, **OPS-12** and WEB-10.');
+      const links = [...el.querySelectorAll('a')];
+      expect(links.map((a) => a.textContent)).toEqual(['WEB-1', 'OPS-12']);
+      expect(links.map((a) => a.getAttribute('aria-label'))).toEqual(['WEB-1: Test run', 'OPS-12: Rotate <keys>']);
+      expect(links.map((a) => a.getAttribute('href'))).toEqual(['/go/WEB-1', '/go/OPS-12']);
+      for (const a of links) expect(a).not.toHaveAttribute('target');
+      // The text reads as before.
+      expect(el.textContent).toContain('Related to WEB-1, OPS-12 and WEB-10.');
+    });
+
+    test('are left alone in code, in links that are already there, and when the task is not known', () => {
+      const el = linked('`WEB-1` and [WEB-1 upstream](https://example.com) but not WEB-2, XWEB-1 or web-1\n\n```\nWEB-1\n```');
+      expect(el.querySelectorAll('a')).toHaveLength(1);
+      expect(el.querySelector('a')).toHaveAttribute('href', 'https://example.com');
+    });
+
+    test('several in one sentence each get their own link', () => {
+      const el = linked('WEB-1 then OPS-12 then WEB-1');
+      expect([...el.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['WEB-1', 'OPS-12', 'WEB-1']);
+      expect(el.textContent?.trim()).toBe('WEB-1 then OPS-12 then WEB-1');
+    });
+
+    test('without tasks nothing is linked', () => {
+      expect(html('WEB-1').querySelector('a')).toBeNull();
+    });
+  });
+
   test('links open in a new tab without access to the opener', () => {
     const a = html('[docs](https://example.com)').querySelector('a')!;
     expect(a).toHaveAttribute('href', 'https://example.com');
