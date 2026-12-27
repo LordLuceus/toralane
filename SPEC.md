@@ -239,7 +239,7 @@ Every activity event records the account, the client (web UI, OAuth client name,
 
 - The tool list is the same for every account. Permissions are enforced at call time, and `whoami` tells the agent what it can do.
 - Tools accept task IDs, project keys, usernames, and names for columns, labels, and milestones. Agents never need internal UUIDs.
-- List results default to 25 items with a cursor. Fields are summary-level unless `detail: "full"` is passed.
+- List results default to 25 items with a cursor. `search_tasks` also returns `total` and `pages`, and takes a `page` number instead of a cursor to jump. Fields are summary-level unless `detail: "full"` is passed.
 - Every tool sets the MCP `readOnlyHint`, `destructiveHint`, and `idempotentHint` annotations accurately.
 - Write tools return the updated task summary plus any `warnings`, such as a WIP limit exceeded, a task still blocked, or a task entering review with no reviewer.
 - User-written text (titles, descriptions, comments, filenames, file contents) appears only in clearly named content fields, never in tool descriptions or error messages.

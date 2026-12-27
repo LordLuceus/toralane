@@ -102,7 +102,7 @@ TORALANE_URL=https://your-host TORALANE_TOKEN=toralane_pat_... node scripts/mcp-
 | `GET /projects/:project/board`                                        | Whole board in one read                                                                                                          |
 | `POST /projects/:project/columns`, `PATCH`/`DELETE …/columns/:column` | Configure columns                                                                                                                |
 | `POST /projects/:project/labels`, `PATCH`/`DELETE …/labels/:label`    | Configure labels                                                                                                                 |
-| `GET /tasks`, `POST /tasks`                                           | `search_tasks` (filters in the query string), `create_task`                                                                      |
+| `GET /tasks`, `POST /tasks`                                           | `search_tasks` (filters, `limit` and `cursor` or `page` in the query string), `create_task`                                      |
 | `GET`, `PATCH`, `DELETE /tasks/:task`                                 | `get_task`, `update_task`, `archive_task`                                                                                        |
 | `POST /tasks/:task/move`, `POST /tasks/:task/comments`                | `move_task`, `add_comment`                                                                                                       |
 | `PATCH`, `DELETE /comments/:comment`                                  | `edit_comment` (author only), `delete_comment` (author, manager or admin); the id is in `get_task`'s comments                    |

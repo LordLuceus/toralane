@@ -649,7 +649,8 @@ export const searchTasks = defineOperation({
   title: 'Search tasks',
   description:
     'Find tasks across the projects you can access, most recently updated first. All filters are optional and combine with AND. ' +
-    'Results are summaries unless `detail` is "full".',
+    'Results are summaries unless `detail` is "full". `total` is how many tasks match in all and `pages` how many pages that makes. ' +
+    'To read everything, follow `next_cursor`; to jump, pass `page` (1 is the first) instead of a cursor.',
   access: 'read',
   hints: READ,
   mcp: true,
@@ -665,8 +666,12 @@ export const searchTasks = defineOperation({
     include_archived: z.boolean().default(false),
     detail: z.enum(['summary', 'full']).default('summary'),
     ...pageInput,
+    page: z.number().int().min(1).max(1_000_000).optional().describe('Page number, from 1, instead of a cursor'),
   }),
   async handler(ctx, input) {
+    if (input.page !== undefined && input.cursor) {
+      throw new ToralaneError('validation_failed', 'Pass page or cursor, not both: a cursor already says where to continue.');
+    }
     const { account } = ctx.caller;
     const where: RawBuilder<unknown>[] = [sql`p.archived_at is null`];
     if (input.project) {
@@ -691,19 +696,30 @@ export const searchTasks = defineOperation({
       where.push(sql`(t.search @@ websearch_to_tsquery('simple', ${input.text}) or t.title ilike ${like} or t.description ilike ${like})`);
     }
     if (input.updated_since) where.push(sql`t.updated_at >= ${input.updated_since}::timestamptz`);
+    // Everything that matches, wherever the page starts.
+    const matching = sql.join(where, sql` and `);
+    const counted = await sql<{ total: string }>`select count(*) as total from (${TASK_SELECT} where ${matching}) as matches`.execute(
+      ctx.db,
+    );
+    const total = Number(counted.rows[0].total);
     if (input.cursor) {
       const [at, id] = decodeCursor(input.cursor, isSearchCursor);
       where.push(sql`(t.updated_at, t.id) < (${at}::timestamptz, ${id}::uuid)`);
     }
+    // A cursor continues from a task, so it holds its place while tasks change; a page number counts from the top.
+    const page = input.cursor ? null : (input.page ?? 1);
     const rows = await selectTasks(
       ctx.db,
       sql.join(where, sql` and `),
-      sql`order by t.updated_at desc, t.id desc limit ${input.limit + 1}`,
+      sql`order by t.updated_at desc, t.id desc limit ${input.limit + 1} offset ${page ? (page - 1) * input.limit : 0}`,
     );
-    const page = rows.slice(0, input.limit);
-    const last = page.at(-1);
+    const shown = rows.slice(0, input.limit);
+    const last = shown.at(-1);
     return {
-      tasks: page.map((t) => (input.detail === 'full' ? full(t) : summary(t))),
+      tasks: shown.map((t) => (input.detail === 'full' ? full(t) : summary(t))),
+      total,
+      page,
+      pages: Math.ceil(total / input.limit),
       next_cursor: rows.length > input.limit && last ? encodeCursor([last.updated_cursor, last.uuid]) : null,
     };
   },

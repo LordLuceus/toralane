@@ -47,10 +47,13 @@ export interface SearchFilters {
   priority?: string;
   updated_since?: string;
   include_archived?: boolean;
-  cursor?: string;
+  page?: number;
 }
 export interface SearchResults {
   tasks: TaskDetail[];
+  total: number;
+  page: number | null;
+  pages: number;
   next_cursor: string | null;
 }
 export type BoardData = Out<typeof getBoard>;

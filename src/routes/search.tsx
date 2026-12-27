@@ -1,12 +1,13 @@
 import { Title } from '@solidjs/meta';
 import { useSearchParams, type RouteDefinition } from '@solidjs/router';
-import { For, Show, createMemo } from 'solid-js';
+import { For, Show, createEffect, createMemo } from 'solid-js';
 
+import { useAnnounce } from '../components/announcer';
 import { CATEGORY_LABEL } from '../components/board/Board';
 import { PRIORITY_LABEL } from '../components/board/TaskCard';
-import { getProjects, getSession, searchTasks } from '../lib/api';
+import { PAGE_SIZE, getProjects, getSession, searchTasks } from '../lib/api';
 import { longDate } from '../lib/dates';
-import { CATEGORIES, PRIORITIES, type SearchFilters } from '../lib/types';
+import { CATEGORIES, PRIORITIES, type SearchFilters, type SearchResults } from '../lib/types';
 
 export const route = {
   preload: () => {
@@ -17,14 +18,29 @@ export const route = {
 
 const compact = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 
-const FIELDS = ['text', 'project', 'column', 'category', 'assignee', 'label', 'priority', 'updated_since', 'archived', 'cursor'] as const;
+const FIELDS = ['text', 'project', 'column', 'category', 'assignee', 'label', 'priority', 'updated_since', 'archived'] as const;
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** What the results are, in a sentence: shown above them and announced when they arrive. */
+function summary(data: SearchResults, page: number): string {
+  if (data.total === 0) return 'No tasks match.';
+  if (data.tasks.length === 0) {
+    return `There is no page ${page}: ${count(data.total, 'task matches', 'tasks match')}, on ${count(data.pages, 'page', 'pages')}.`;
+  }
+  if (data.pages === 1) return `${count(data.total, 'task', 'tasks')}, most recently updated first.`;
+  const from = (page - 1) * PAGE_SIZE + 1;
+  return `Tasks ${from} to ${from + data.tasks.length - 1} of ${data.total}, most recently updated first. Page ${page} of ${data.pages}.`;
+}
 
 export default function Search() {
   const [params, setParams] = useSearchParams();
-  const one = (name: (typeof FIELDS)[number]) => {
+  const announce = useAnnounce();
+  const one = (name: (typeof FIELDS)[number] | 'page') => {
     const v = params[name];
     return typeof v === 'string' && v.trim() ? v.trim() : undefined;
   };
+  const page = () => (/^[1-9]\d{0,5}$/.test(one('page') ?? '') ? Number(one('page')) : 1);
   // Server function arguments are JSON, so unset filters are left out rather than sent as undefined.
   const filters = createMemo<SearchFilters>(() =>
     compact({
@@ -38,7 +54,7 @@ export default function Search() {
       // A date picked in the form means "from the start of that day".
       updated_since: one('updated_since') ? `${one('updated_since')}T00:00:00Z` : undefined,
       include_archived: one('archived') === '1' ? true : undefined,
-      cursor: one('cursor'),
+      page: page() > 1 ? page() : undefined,
     }),
   );
   const result = createMemo(() => searchTasks(filters()));
@@ -48,13 +64,53 @@ export default function Search() {
     return r?.ok ? r.data.projects : [];
   };
 
+  // A search or a change of page is answered once its results are here: focus goes to the Results
+  // heading (the link that was followed may be gone) and the summary is announced.
+  let asked = false;
+  let heading: HTMLHeadingElement | undefined;
+  const answer = (data: SearchResults) => {
+    heading?.focus();
+    announce(summary(data, page()));
+  };
+  createEffect(
+    () => result(),
+    (r) => {
+      if (!asked) return;
+      asked = false;
+      if (r?.ok) answer(r.data);
+      else heading?.focus();
+    },
+  );
+
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget as HTMLFormElement);
-    const next: Record<string, string | undefined> = { cursor: undefined };
-    for (const f of FIELDS) if (f !== 'cursor') next[f] = String(form.get(f) ?? '').trim() || undefined;
+    // A new search starts at its first page.
+    const next: Record<string, string | undefined> = { page: undefined };
+    for (const f of FIELDS) next[f] = String(form.get(f) ?? '').trim() || undefined;
+    const same = one('page') === undefined && FIELDS.every((f) => one(f) === next[f]);
+    const now = result();
+    // Nothing new to fetch: answer with what is already here.
+    if (same) return void (now?.ok ? answer(now.data) : heading?.focus());
+    asked = true;
     setParams(next);
-    requestAnimationFrame(() => document.getElementById('results')?.focus());
+  };
+  const pageHref = (n: number) => {
+    const q = new URLSearchParams();
+    for (const f of FIELDS) if (one(f)) q.set(f, one(f)!);
+    if (n > 1) q.set('page', String(n));
+    return `/search${q.size ? `?${q}` : ''}`;
+  };
+  const goToPage = (e: SubmitEvent, pages: number) => {
+    e.preventDefault();
+    const form = e.currentTarget as HTMLFormElement;
+    const n = Number(new FormData(form).get('page'));
+    form.reset();
+    if (!Number.isInteger(n) || n < 1 || n > pages) return;
+    const now = result();
+    if (n === page()) return void (now?.ok && answer(now.data));
+    asked = true;
+    setParams({ page: n > 1 ? String(n) : undefined });
   };
 
   return (
@@ -149,7 +205,7 @@ export default function Search() {
       </form>
 
       <section class="mt-8">
-        <h2 id="results" tabindex="-1" class="text-lg font-semibold">
+        <h2 ref={heading} id="results" tabindex="-1" class="text-lg font-semibold">
           Results
         </h2>
         <Show
@@ -168,11 +224,7 @@ export default function Search() {
         >
           {(data) => (
             <>
-              <p class="mt-1 text-sm text-muted">
-                {data().tasks.length === 0
-                  ? 'No tasks match.'
-                  : `${data().tasks.length}${data().next_cursor ? ' or more' : ''} ${data().tasks.length === 1 ? 'task' : 'tasks'}, most recently updated first.`}
-              </p>
+              <p class="mt-1 text-sm text-muted">{summary(data(), page())}</p>
               <ul class="mt-3 flex flex-col gap-2">
                 <For each={data().tasks} keyed={(t) => t.id}>
                   {(t) => (
@@ -200,14 +252,51 @@ export default function Search() {
                   )}
                 </For>
               </ul>
-              <Show when={data().next_cursor}>
-                {(cursor) => (
-                  <p class="mt-4">
-                    <button class="btn" type="button" onClick={() => setParams({ cursor: cursor() })}>
-                      Next page
-                    </button>
-                  </p>
-                )}
+              {/* Only the ways that lead somewhere: no First on the first page, no Next on the last. */}
+              <Show when={data().pages > 1 || page() > 1}>
+                <div class="mt-4 flex flex-wrap items-end justify-between gap-4">
+                  <ul class="flex flex-wrap gap-2">
+                    <Show when={page() > 1}>
+                      <li>
+                        <a class="btn" href={pageHref(1)} onClick={() => (asked = true)}>
+                          First page
+                        </a>
+                      </li>
+                    </Show>
+                    <Show when={page() > 1 && page() <= data().pages}>
+                      <li>
+                        <a class="btn" href={pageHref(page() - 1)} onClick={() => (asked = true)}>
+                          Previous page
+                        </a>
+                      </li>
+                    </Show>
+                    <Show when={page() < data().pages}>
+                      <li>
+                        <a class="btn" href={pageHref(page() + 1)} onClick={() => (asked = true)}>
+                          Next page
+                        </a>
+                      </li>
+                      <li>
+                        <a class="btn" href={pageHref(data().pages)} onClick={() => (asked = true)}>
+                          Last page
+                        </a>
+                      </li>
+                    </Show>
+                  </ul>
+                  <Show when={data().pages > 1}>
+                    <form class="flex items-end gap-2" onSubmit={(e) => goToPage(e, data().pages)}>
+                      <div>
+                        <label class="label" for="s-page">
+                          {`Go to page (1 to ${data().pages})`}
+                        </label>
+                        <input class="field w-28" id="s-page" name="page" type="number" min="1" max={data().pages} required />
+                      </div>
+                      <button class="btn" type="submit">
+                        Go
+                      </button>
+                    </form>
+                  </Show>
+                </div>
               </Show>
             </>
           )}

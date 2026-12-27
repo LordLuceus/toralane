@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.3.0",
+    "date": "2026-12-27",
+    "changes": [
+      "Search results have page links: first, previous, next and last page, and a box to go straight to a page by its number. The results line says how many tasks match and which page you are on.",
+      "For agents, search_tasks now returns total and pages, and takes a page number instead of a cursor to jump to a page."
+    ]
+  },
+  {
     "version": "0.2.0",
     "date": "2026-12-19",
     "changes": [

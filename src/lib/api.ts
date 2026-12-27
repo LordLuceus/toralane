@@ -121,9 +121,12 @@ export const getAccount = query(async (username: string) => {
   return call<{ account: AccountRow }>('manage_access', { action: 'get_account', username });
 }, 'account');
 
+/** How many search results the web UI shows on a page. */
+export const PAGE_SIZE = 50;
+
 export const searchTasks = query(async (filters: SearchFilters) => {
   'use server';
-  return call<SearchResults>('search_tasks', { ...filters, detail: 'full', limit: 50 });
+  return call<SearchResults>('search_tasks', { ...filters, detail: 'full', limit: PAGE_SIZE });
 }, 'search');
 
 // --- Writes ---------------------------------------------------------------------

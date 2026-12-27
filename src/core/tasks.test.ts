@@ -539,6 +539,45 @@ describe('search_tasks', () => {
     await expectError(w.run(w.reader, 'search_tasks', { limit: 500 }), 'validation_failed');
     await expectError(w.run(w.reader, 'search_tasks', { cursor: 'garbage' }), 'validation_failed');
   });
+
+  it('says how many tasks match in all, and can jump to a page by number', async () => {
+    for (let i = 0; i < 9; i++) await create({ title: `Bulk ${i}` });
+    const everything = (await w.run(w.reader, 'search_tasks', { project: 'WEB', limit: 100 })).tasks.map((t: any) => t.id);
+    const total = everything.length;
+    expect(total).toBe(12);
+
+    const first = await w.run(w.reader, 'search_tasks', { project: 'WEB', limit: 5 });
+    expect(first).toMatchObject({ total, page: 1, pages: 3 });
+    const second = await w.run(w.reader, 'search_tasks', { project: 'WEB', limit: 5, page: 2 });
+    expect(second).toMatchObject({ total, page: 2, pages: 3 });
+    expect(second.tasks.map((t: any) => t.id)).toEqual(everything.slice(5, 10));
+    // The cursor of a numbered page leads to the page after it.
+    const third = await w.run(w.reader, 'search_tasks', { project: 'WEB', limit: 5, cursor: second.next_cursor });
+    expect(third.tasks.map((t: any) => t.id)).toEqual(everything.slice(10));
+    const last = await w.run(w.reader, 'search_tasks', { project: 'WEB', limit: 5, page: 3 });
+    expect(last.tasks.map((t: any) => t.id)).toEqual(everything.slice(10));
+    expect(last.next_cursor).toBeNull();
+    // A page reached by cursor has no number: its place depends on what changed since.
+    expect(third).toMatchObject({ total, page: null, pages: 3 });
+
+    // Past the end there is nothing, but the counts still say where the end is.
+    expect(await w.run(w.reader, 'search_tasks', { project: 'WEB', limit: 5, page: 9 })).toMatchObject({
+      tasks: [],
+      total,
+      page: 9,
+      pages: 3,
+    });
+    // The total counts matches, not everything.
+    expect(await w.run(w.reader, 'search_tasks', { project: 'WEB', text: 'Bulk 3' })).toMatchObject({ total: 1, page: 1, pages: 1 });
+    expect(await w.run(w.reader, 'search_tasks', { project: 'WEB', text: 'nothing like this' })).toMatchObject({
+      total: 0,
+      page: 1,
+      pages: 0,
+    });
+
+    await expectError(w.run(w.reader, 'search_tasks', { page: 0 }), 'validation_failed');
+    await expectError(w.run(w.reader, 'search_tasks', { page: 2, cursor: second.next_cursor }), 'validation_failed', /page or cursor/);
+  });
 });
 
 describe('get_board', () => {

@@ -155,7 +155,7 @@ const compiled = ROUTES.map((route) => ({
 function readQuery(url: URL): Input {
   const out: Input = {};
   for (const [k, v] of url.searchParams) {
-    out[k] = k === 'limit' && /^\d+$/.test(v) ? Number(v) : v === 'true' ? true : v === 'false' ? false : v;
+    out[k] = (k === 'limit' || k === 'page') && /^\d+$/.test(v) ? Number(v) : v === 'true' ? true : v === 'false' ? false : v;
   }
   return out;
 }

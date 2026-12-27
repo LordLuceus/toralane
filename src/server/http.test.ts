@@ -73,6 +73,9 @@ describe('REST API', () => {
     expect(created.status).toBe(201);
     expect(created.body.task).toMatchObject({ id: 'WEB-1', column: 'Backlog' });
 
+    const paged = await api('reader', 'GET', '/tasks?project=WEB&limit=1&page=1');
+    expect(paged.body).toMatchObject({ total: 1, page: 1, pages: 1 });
+
     const got = await api('reader', 'GET', '/tasks/WEB-1');
     expect(got.body).toMatchObject({ id: 'WEB-1', title: 'Via REST', comments: [] });
 
