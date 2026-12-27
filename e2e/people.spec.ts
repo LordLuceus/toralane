@@ -221,7 +221,7 @@ test.describe('people', () => {
     await expect(page.getByText(`@${username} · member · agent`)).toBeVisible();
     // Nobody signs in as an agent, so there is no password to set.
     await expect(page.getByRole('heading', { name: 'Password' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Project access', 'Tokens']);
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Name and email', 'Project access', 'Tokens']);
   });
 
   test('a duplicate username is refused with the reason', async ({ page }) => {
@@ -325,6 +325,76 @@ test.describe('people', () => {
     await expect(their).toHaveURL(/\/login$/);
     await signIn(their, them.email, 'a-brand-new-password');
     await their.context().close();
+  });
+
+  test("an admin can correct someone's name and email, which signs them out", async ({ page, browser }) => {
+    const them = await makePerson();
+    const their = await otherBrowser(browser);
+    await signIn(their, them.email);
+    const fixed = `fixed-${them.email}`;
+
+    await open(page, them);
+    const main = page.getByRole('main');
+    await expect(main.getByLabel('Name', { exact: true })).toHaveValue(them.name);
+    await expect(main.getByLabel('Email', { exact: true })).toHaveValue(them.email);
+
+    // Nothing changed, nothing saved.
+    await main.getByRole('button', { name: 'Save name and email' }).click();
+    await expect(announcement(page)).toHaveText('No changes to save.');
+
+    // The name alone signs nobody out.
+    await main.getByLabel('Name', { exact: true }).fill(`${them.name} Jr`);
+    await main.getByRole('button', { name: 'Save name and email' }).click();
+    await expect(announcement(page)).toHaveText(`Name saved: ${them.name} Jr.`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`${them.name} Jr`);
+    await expect(page).toHaveTitle(`${them.name} Jr - People - Toralane`);
+    await expect(main.getByRole('button', { name: 'Save name and email' })).toBeFocused();
+    await their.goto('/');
+    await expect(their.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
+
+    // An address someone else has is refused.
+    await main.getByLabel('Email', { exact: true }).fill(ACCOUNTS.writer.email.toUpperCase());
+    await main.getByRole('button', { name: 'Save name and email' }).click();
+    await expect(announcement(page)).toHaveText('Error: Another account already has that email. Pick another.');
+    await expect(main.getByLabel('Email', { exact: true })).toHaveValue(ACCOUNTS.writer.email.toUpperCase());
+
+    await main.getByLabel('Email', { exact: true }).fill(fixed);
+    await main.getByRole('button', { name: 'Save name and email' }).click();
+    await expect(announcement(page)).toHaveText(`Email saved. ${them.name} Jr has been signed out and now signs in with ${fixed}.`);
+    await expect(main.getByText(`· ${fixed}`)).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Save name and email' })).toBeFocused();
+
+    // Signed out, and the password still works with the new address.
+    await their.goto('/');
+    await expect(their).toHaveURL(/\/login$/);
+    await signIn(their, fixed);
+    await expect(their.getByRole('link', { name: `${them.name} Jr (member)` })).toBeVisible();
+    await their.context().close();
+  });
+
+  test('an account that does not sign in can be given an email and lose it again', async ({ page }) => {
+    const username = `a${uniqueKey().toLowerCase()}`;
+    await rest('POST', '/accounts', { username, name: `Agent ${username}`, is_agent: true });
+    await open(page, { username });
+    const main = page.getByRole('main');
+    await expect(main.getByLabel('Email', { exact: true })).toHaveValue('');
+    await main.getByLabel('Email', { exact: true }).fill(`${username}@example.com`);
+    await main.getByRole('button', { name: 'Save name and email' }).click();
+    await expect(announcement(page)).toHaveText(`Email saved for Agent ${username}.`);
+    await main.getByLabel('Email', { exact: true }).fill('');
+    await main.getByRole('button', { name: 'Save name and email' }).click();
+    await expect(announcement(page)).toHaveText(`Email removed from Agent ${username}.`);
+    await page.reload();
+    await expect(main.getByLabel('Email', { exact: true })).toHaveValue('');
+  });
+
+  test('the email of someone who signs in cannot be emptied', async ({ page }) => {
+    const them = await makePerson();
+    await open(page, them);
+    const main = page.getByRole('main');
+    await main.getByLabel('Email', { exact: true }).fill('');
+    await main.getByRole('button', { name: 'Save name and email' }).click();
+    await expect(announcement(page)).toContainText('this account signs in with its email, so it cannot be removed');
   });
 
   test("an admin can create and revoke another account's tokens", async ({ page }) => {

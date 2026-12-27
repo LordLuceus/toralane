@@ -44,6 +44,58 @@ test.describe('account', () => {
     expect(after.status()).toBe(401);
   });
 
+  test('you can change your own name, and your email with your password', async ({ page, browser }) => {
+    const me = await makePerson();
+    await signIn(page, me.email);
+    const other = await otherBrowser(browser);
+    await signIn(other, me.email);
+    const moved = `moved-${me.email}`;
+
+    await page.goto('/account');
+    const name = page.getByLabel('Name', { exact: true });
+    const email = page.getByLabel('Email', { exact: true });
+    const password = page.getByLabel('Password (only needed to change your email)');
+    const save = page.getByRole('button', { name: 'Save name and email' });
+    await expect(name).toHaveValue(me.name);
+    await expect(email).toHaveValue(me.email);
+
+    await save.click();
+    await expect(announcement(page)).toHaveText('No changes to save.');
+
+    // The name needs no password, and shows at once in the header.
+    await name.fill(`${me.name} II`);
+    await save.click();
+    await expect(announcement(page)).toHaveText(`Name saved: ${me.name} II.`);
+    await expect(page.getByRole('link', { name: `${me.name} II (member)` })).toBeVisible();
+    await expect(save).toBeFocused();
+
+    // The email does.
+    await email.fill(moved);
+    await save.click();
+    await expect(announcement(page)).toHaveText('Error: Enter your password to change your email. Nothing was changed.');
+    await expect(password).toBeFocused();
+    await password.fill('not-my-password');
+    await save.click();
+    await expect(announcement(page)).toHaveText('Error: The current password is not correct. Nothing was changed.');
+    await expect(email).toHaveValue(moved);
+
+    await password.fill(PASSWORD);
+    await save.click();
+    await expect(announcement(page)).toHaveText(
+      `Email saved. You now sign in with ${moved}. Other browsers signed in to this account have been signed out.`,
+    );
+    await expect(password).toHaveValue('');
+    await expect(save).toBeFocused();
+
+    // This browser stays signed in; the other one does not, and gets back in with the new address.
+    await page.reload();
+    await expect(page.getByLabel('Email', { exact: true })).toHaveValue(moved);
+    await other.goto('/');
+    await expect(other).toHaveURL(/\/login$/);
+    await signIn(other, moved);
+    await other.context().close();
+  });
+
   test('changing the password needs the current one and a matching repeat', async ({ page, browser }) => {
     const me = await makePerson();
     await signIn(page, me.email);

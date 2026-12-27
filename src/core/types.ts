@@ -50,6 +50,11 @@ export interface Deps {
     verifyPassword(authUserId: string, password: string): Promise<boolean>;
     /** Replaces the password and signs out the user's browser sessions, except `keepSession`. */
     setPassword(authUserId: string, password: string, keepSession?: string): Promise<void>;
+    /**
+     * Changes the sign-in's email or name; the password stays. A new email signs out the user's
+     * browser sessions, except `keepSession`, and is refused with `conflict` if another sign-in has it.
+     */
+    updateUser(authUserId: string, change: { email?: string; name?: string }, keepSession?: string): Promise<void>;
   };
 }
 

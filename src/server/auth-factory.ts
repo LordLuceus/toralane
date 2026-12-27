@@ -6,6 +6,7 @@ import { getMigrations } from 'better-auth/db/migration';
 import { sql } from 'kysely';
 
 import type { Deps } from '../core';
+import { ToralaneError } from '../core/errors';
 import type { Db } from '../core/db/client';
 
 export interface AuthConfig {
@@ -68,6 +69,22 @@ export function credentialsPort(auth: Auth): NonNullable<Deps['credentials']> {
       if (hasCredential) await ctx.internalAdapter.updatePassword(authUserId, hash);
       else await ctx.internalAdapter.linkAccount({ userId: authUserId, providerId: 'credential', accountId: authUserId, password: hash });
       // Anyone holding an old session must sign in again with the new password.
+      const others = (await ctx.internalAdapter.listSessions(authUserId)).map((s) => s.token).filter((t) => t !== keepSession);
+      if (others.length) await ctx.internalAdapter.deleteSessions(others);
+    },
+    async updateUser(authUserId, change, keepSession) {
+      const ctx = await auth.$context;
+      const email = change.email?.toLowerCase();
+      if (email) {
+        const holder = await ctx.internalAdapter.findUserByEmail(email);
+        if (holder && holder.user.id !== authUserId) {
+          throw new ToralaneError('conflict', 'Another account already signs in with that email. Pick another.');
+        }
+      }
+      // The password and the emailVerified flag stay as they are.
+      await ctx.internalAdapter.updateUser(authUserId, { ...(email ? { email } : {}), ...(change.name ? { name: change.name } : {}) });
+      if (!email) return;
+      // Sessions opened under the old address end, as after a new password.
       const others = (await ctx.internalAdapter.listSessions(authUserId)).map((s) => s.token).filter((t) => t !== keepSession);
       if (others.length) await ctx.internalAdapter.deleteSessions(others);
     },

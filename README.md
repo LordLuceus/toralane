@@ -108,10 +108,11 @@ TORALANE_URL=https://your-host TORALANE_TOKEN=toralane_pat_... node scripts/mcp-
 | `PATCH`, `DELETE /comments/:comment`                                  | `edit_comment` (author only), `delete_comment` (author, manager or admin); the id is in `get_task`'s comments                    |
 | `POST /tasks/:task/restore`                                           | `restore_task`                                                                                                                   |
 | `GET /accounts`, `POST /accounts`                                     | List accounts a page at a time (`text`, `role`, `is_agent`, `active`, `limit`, `cursor` in the query string), create one (admin) |
-| `GET`, `PATCH /accounts/:username`                                    | One account with its grants; set its role or `active` (admin)                                                                    |
+| `GET`, `PATCH /accounts/:username`                                    | One account with its grants; set its role or `active`, or change its `name` or `email` (admin)                                   |
 | `PUT`, `DELETE /accounts/:username/grants/:project`                   | Grants (admin)                                                                                                                   |
 | `POST /accounts/:username/password`                                   | Set a person's password (admin)                                                                                                  |
 | `POST /account/password`                                              | Change your own password (`current_password`, `new_password`)                                                                    |
+| `PATCH /account`                                                      | Change your own `name`, or your `email` with `current_password`                                                                  |
 | `GET /tokens`, `POST /tokens`, `DELETE /tokens/:id`                   | Personal access tokens                                                                                                           |
 
 Errors use the fixed codes in SPEC §6.4 with the body `{ "error", "message", "current"? }`. Creating a task or adding a comment accepts an `Idempotency-Key` header, so a retry doesn't repeat it; other routes ignore the header.

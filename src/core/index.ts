@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { ToralaneError } from './errors';
 import {
   changePassword,
+  updateProfile,
   createToken,
   insertAccount,
   listTokens,
@@ -57,6 +58,7 @@ export const operations: Operation<any, any>[] = [
   manageAccess,
   getReleaseNotes,
   changePassword,
+  updateProfile,
   createToken,
   listTokens,
   revokeToken,

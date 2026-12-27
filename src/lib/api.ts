@@ -148,6 +148,11 @@ export async function manageAccess(input: { action: string } & Record<string, un
   return call<unknown>('manage_access', input);
 }
 
+export async function updateProfile(input: { name?: string; email?: string; current_password?: string }) {
+  'use server';
+  return call<{ account: { name: string; email: string | null }; signed_out: boolean }>('update_profile', input);
+}
+
 export async function changePassword(input: { current_password: string; new_password: string }) {
   'use server';
   return call<{ changed: true }>('change_password', input);

@@ -2,6 +2,7 @@ import { Title } from '@solidjs/meta';
 import type { RouteDefinition } from '@solidjs/router';
 import { Show, createMemo } from 'solid-js';
 
+import { NameAndEmail } from '../components/NameAndEmail';
 import { Tokens } from '../components/Tokens';
 import { useAnnounce } from '../components/announcer';
 import { getReleaseNotes, getSession, getTokens } from '../lib/api';
@@ -95,6 +96,17 @@ export default function Account() {
           <p class="mt-1 text-muted">
             {me().name} · @{me().username} · {me().role}
           </p>
+        )}
+      </Show>
+      <Show when={session().me}>
+        {(me) => (
+          <section class="mt-8">
+            <h2 class="text-lg font-semibold">Name and email</h2>
+            <p class="mt-1 text-sm text-muted">
+              You sign in with your email. Changing it signs this account out of other browsers; this browser stays signed in.
+            </p>
+            <NameAndEmail account={me()} self />
+          </section>
         )}
       </Show>
       <ChangePassword />

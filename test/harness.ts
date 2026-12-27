@@ -12,11 +12,25 @@ export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://to
 /** Stands in for Better Auth: remembers passwords and who was signed out. */
 export const fakeCredentials = {
   passwords: new Map<string, string>(),
+  users: new Map<string, { email: string; name: string }>(),
   signOuts: [] as { user: string; keepSession: string | undefined }[],
   async createUser(input: { email: string; name: string; password: string }) {
     const id = `auth-${input.email}`;
     this.passwords.set(id, input.password);
+    this.users.set(id, { email: input.email.toLowerCase(), name: input.name });
     return id;
+  },
+  async updateUser(authUserId: string, change: { email?: string; name?: string }, keepSession?: string) {
+    const user = this.users.get(authUserId)!;
+    const email = change.email?.toLowerCase();
+    if (email && email !== user.email) {
+      if ([...this.users.values()].some((u) => u.email === email)) {
+        throw new ToralaneError('conflict', 'Another account already signs in with that email. Pick another.');
+      }
+      user.email = email;
+      this.signOuts.push({ user: authUserId, keepSession });
+    }
+    if (change.name) user.name = change.name;
   },
   async verifyPassword(authUserId: string, password: string) {
     return this.passwords.get(authUserId) === password;
@@ -49,6 +63,7 @@ export async function resetDb(db: Db): Promise<void> {
   await sql`truncate account, project, board_column, label, task, task_label,
     comment, project_grant, access_token, idempotency_key cascade`.execute(db);
   fakeCredentials.passwords.clear();
+  fakeCredentials.users.clear();
   fakeCredentials.signOuts.length = 0;
 }
 

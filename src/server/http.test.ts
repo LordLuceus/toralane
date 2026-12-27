@@ -224,6 +224,13 @@ describe('REST API', () => {
     expect((await api('admin', 'PUT', '/accounts/bot/grants/WEB', { level: 'write' })).body).toMatchObject({ access: 'write' });
     expect((await api('admin', 'PATCH', '/accounts/bot', { role: 'manager' })).body.account.role).toBe('manager');
     expect((await api('admin', 'PATCH', '/accounts/bot', { active: false })).body.account.active).toBe(false);
+    const renamed = await api('admin', 'PATCH', '/accounts/bot', { name: 'Build Bot', email: 'bot@example.com' });
+    expect(renamed.body.account).toMatchObject({ name: 'Build Bot', email: 'bot@example.com' });
+    expect((await api('manager', 'PATCH', '/accounts/bot', { name: 'No' })).status).toBe(403);
+    // Your own name, as anyone.
+    const mine = await api('writer', 'PATCH', '/account', { name: 'Wesley' });
+    expect(mine.status).toBe(200);
+    expect(mine.body.account).toMatchObject({ username: 'wes', name: 'Wesley' });
     expect((await api('manager', 'GET', '/accounts')).status).toBe(403);
 
     const token = await api('writer', 'POST', '/tokens', { name: 'second' });

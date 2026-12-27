@@ -46,6 +46,7 @@ export const whoami = defineOperation({
     return {
       username: account.username,
       name: account.name,
+      email: account.email,
       role: account.role,
       is_agent: account.is_agent,
       client: client.name,
@@ -66,12 +67,13 @@ export const whoami = defineOperation({
 // --- manage_access ----------------------------------------------------------
 
 const password = z.string().min(8).max(200);
+const emailInput = z.email().max(254);
 const actions = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('create_account'),
     username: usernameInput,
     name: nameInput,
-    email: z.email().optional(),
+    email: emailInput.optional(),
     password: password.optional(),
     role: z.enum(ROLES).default('member'),
     is_agent: z.boolean().default(false),
@@ -81,6 +83,12 @@ const actions = z.discriminatedUnion('action', [
   z.object({ action: z.literal('reactivate_account'), username: usernameInput }),
   z.object({ action: z.literal('set_grant'), username: usernameInput, project: projectKeyInput, level: z.enum(['read', 'write', 'none']) }),
   z.object({ action: z.literal('set_password'), username: usernameInput, password }),
+  z.object({
+    action: z.literal('update_account'),
+    username: usernameInput,
+    name: nameInput.optional(),
+    email: emailInput.nullable().optional(),
+  }),
   z.object({
     action: z.literal('list_accounts'),
     text: z.string().trim().max(200).optional(),
@@ -143,7 +151,9 @@ export async function insertAccount(
   const clash = await db
     .selectFrom('account')
     .select('id')
-    .where((eb) => eb.or([eb('username', '=', input.username), ...(input.email ? [eb('email', '=', input.email)] : [])]))
+    .where((eb) =>
+      eb.or([eb('username', '=', input.username), ...(input.email ? [eb(eb.fn('lower', ['email']), '=', input.email.toLowerCase())] : [])]),
+    )
     .executeTakeFirst();
   if (clash) throw new ToralaneError('conflict', 'An account with that username or email already exists. Pick another.');
   let authUserId: string | null = null;
@@ -172,6 +182,87 @@ function requireCredentials(ctx: Ctx) {
   if (!ctx.deps.credentials) throw new ToralaneError('validation_failed', 'password: sign-in credentials are not available here.');
   return ctx.deps.credentials;
 }
+
+/**
+ * Changes an account's display name or email. The email is kept twice: on the account, and on the
+ * sign-in (lower case) if the account has one. The account is written first, inside the caller's
+ * transaction, and the sign-in last: if the sign-in refuses, the account's change is rolled back.
+ */
+async function changeAccount(
+  ctx: Ctx,
+  target: Selectable<Account>,
+  change: { name?: string; email?: string | null },
+  keepSession: string | undefined,
+): Promise<{ row: Selectable<Account>; signedOut: boolean }> {
+  if (change.name === undefined && change.email === undefined) {
+    throw new ToralaneError('validation_failed', 'Pass a name or email to change.');
+  }
+  if (change.email === null && target.auth_user_id) {
+    throw new ToralaneError(
+      'validation_failed',
+      'email: this account signs in with its email, so it cannot be removed. Give a different address instead.',
+    );
+  }
+  if (change.email) {
+    const clash = await ctx.db
+      .selectFrom('account')
+      .select('id')
+      .where((eb) => eb(eb.fn('lower', ['email']), '=', change.email!.toLowerCase()))
+      .where('id', '!=', target.id)
+      .executeTakeFirst();
+    if (clash) throw new ToralaneError('conflict', 'Another account already has that email. Pick another.');
+  }
+  const row = await ctx.db
+    .updateTable('account')
+    .set({ ...(change.name !== undefined ? { name: change.name } : {}), ...(change.email !== undefined ? { email: change.email } : {}) })
+    .where('id', '=', target.id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  if (target.auth_user_id) {
+    const email = change.email && change.email.toLowerCase() !== target.email?.toLowerCase() ? change.email : undefined;
+    const name = change.name !== undefined && change.name !== target.name ? change.name : undefined;
+    if (email || name) await requireCredentials(ctx).updateUser(target.auth_user_id, { email, name }, keepSession);
+    return { row, signedOut: email !== undefined };
+  }
+  return { row, signedOut: false };
+}
+
+export const updateProfile = defineOperation({
+  name: 'update_profile',
+  title: 'Update profile',
+  description:
+    'Change your own display name or email. Changing the email of an account that signs in needs the current password and signs out its other browser sessions; tokens keep working. ' +
+    'An account without a sign-in asks an admin to set its email.',
+  access: 'any',
+  hints: { readOnly: false, destructive: false, idempotent: true },
+  // Not an MCP tool: it takes a password, and passwords should not pass through a model's context.
+  mcp: false,
+  input: z.strictObject({
+    name: nameInput.optional(),
+    email: emailInput.optional(),
+    current_password: z.string().min(1).max(200).optional().describe('Needed to change the email'),
+  }),
+  async handler(ctx, input) {
+    const row = await ctx.db.selectFrom('account').selectAll().where('id', '=', ctx.caller.account.id).executeTakeFirstOrThrow();
+    if (input.email !== undefined && input.email.toLowerCase() !== row.email?.toLowerCase()) {
+      if (!row.auth_user_id) {
+        throw new ToralaneError(
+          'validation_failed',
+          'email: this account works through tokens and has no sign-in. An admin can set its email.',
+        );
+      }
+      if (!input.current_password) {
+        throw new ToralaneError('validation_failed', 'current_password: needed to change your email.');
+      }
+      if (!(await requireCredentials(ctx).verifyPassword(row.auth_user_id, input.current_password))) {
+        throw new ToralaneError('permission_denied', 'The current password is not correct. Nothing was changed.');
+      }
+    }
+    const changed = await changeAccount(ctx, row, { name: input.name, email: input.email }, ctx.caller.client.session);
+    // signed_out: the email changed, so your other browser sessions were ended.
+    return { account: publicAccount(toAccountInfo(changed.row)), signed_out: changed.signedOut };
+  },
+});
 
 export const changePassword = defineOperation({
   name: 'change_password',
@@ -210,6 +301,7 @@ export const manageAccess = defineOperation({
     'create_account (username, name, email, password, role, is_agent), set_role (username, role), ' +
     'deactivate_account (username), reactivate_account (username), ' +
     'set_password (username, password: replaces the password of a person who has an email and signs out their browser sessions; their tokens keep working), ' +
+    'update_account (username, and name or email or both: changes the display name or the email; a new email also becomes the address the person signs in with and signs out their browser sessions; email null removes it from an account that does not sign in), ' +
     'set_grant (username, project, level: read, write or none), list_accounts (accounts with their grants, a page at a time in username order; narrow with text, role, is_agent and active; `total` counts every match), ' +
     'get_account (username: one account with its grants).',
   access: 'admin',
@@ -218,8 +310,12 @@ export const manageAccess = defineOperation({
   input: z.strictObject({
     action: z.enum(actions.options.map((o) => o.shape.action.value) as [string, ...string[]]),
     username: z.string().optional().describe('The account to act on'),
-    name: z.string().optional().describe('create_account: display name'),
-    email: z.string().optional().describe('create_account: email, required for people who sign in'),
+    name: z.string().optional().describe('create_account, update_account: display name'),
+    email: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('create_account: email, required for people who sign in. update_account: the new email'),
     password: z
       .string()
       .optional()
@@ -293,6 +389,14 @@ export const manageAccess = defineOperation({
           .returningAll()
           .executeTakeFirstOrThrow();
         return { account: publicAccount(toAccountInfo(row)) };
+      }
+      case 'update_account': {
+        const target = await findAccount(ctx, input.username);
+        // As with a password: an admin changing their own email stays signed in where they are.
+        const keep = target.id === ctx.caller.account.id ? ctx.caller.client.session : undefined;
+        const changed = await changeAccount(ctx, target, { name: input.name, email: input.email }, keep);
+        // signed_out: the sign-in email changed, so the person's browser sessions were ended.
+        return { account: publicAccount(toAccountInfo(changed.row)), signed_out: changed.signedOut };
       }
       case 'set_role': {
         const target = await findAccount(ctx, input.username);

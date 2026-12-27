@@ -236,6 +236,153 @@ describe('passwords', () => {
   });
 });
 
+describe('changing an email or display name', () => {
+  const pw = 'first-password';
+  const auth = 'auth-pia@example.com';
+  const person = async () => {
+    await w.run(w.admin, 'manage_access', {
+      action: 'create_account',
+      username: 'pia',
+      name: 'Pia',
+      email: 'pia@example.com',
+      password: pw,
+    });
+    return w.toralane.callerFor('pia', { kind: 'web', name: 'web UI', session: 'this-browser' });
+  };
+  const update = (who: World['admin'], input: Record<string, unknown>) =>
+    w.run(who, 'manage_access', { action: 'update_account', ...input });
+  const stored = async (username: string) =>
+    w.db.selectFrom('account').select(['name', 'email', 'auth_user_id']).where('username', '=', username).executeTakeFirstOrThrow();
+
+  it("an admin corrects a person's email: both records change, the password stays, and the person is signed out", async () => {
+    await person();
+    const res = await update(w.admin, { username: 'pia', email: 'Pia.New@Example.com' });
+    expect(res.account).toMatchObject({ username: 'pia', name: 'Pia', email: 'Pia.New@Example.com' });
+    expect(res.signed_out).toBe(true);
+    expect(await stored('pia')).toEqual({ name: 'Pia', email: 'Pia.New@Example.com', auth_user_id: auth });
+    // The sign-in record is in lower case, as the sign-in form compares it.
+    expect(fakeCredentials.users.get(auth)).toEqual({ email: 'pia.new@example.com', name: 'Pia' });
+    expect(fakeCredentials.passwords.get(auth)).toBe(pw);
+    expect(fakeCredentials.signOuts).toEqual([{ user: auth, keepSession: undefined }]);
+  });
+
+  it('an admin changes a display name, here and on the sign-in, without signing anyone out', async () => {
+    await person();
+    const res = await update(w.admin, { username: 'pia', name: '  Pia Petersen ' });
+    expect(res.account).toMatchObject({ name: 'Pia Petersen', email: 'pia@example.com' });
+    expect(res.signed_out).toBe(false);
+    expect(fakeCredentials.users.get(auth)).toEqual({ email: 'pia@example.com', name: 'Pia Petersen' });
+    expect(fakeCredentials.signOuts).toEqual([]);
+    // Accounts that only use tokens have a name too.
+    expect((await update(w.admin, { username: 'wes', name: 'Wesley' })).account.name).toBe('Wesley');
+  });
+
+  it('saving the same email, or only its capitals, signs nobody out', async () => {
+    await person();
+    await update(w.admin, { username: 'pia', email: 'pia@example.com' });
+    await update(w.admin, { username: 'pia', email: 'PIA@example.com' });
+    expect((await stored('pia')).email).toBe('PIA@example.com');
+    expect(fakeCredentials.signOuts).toEqual([]);
+  });
+
+  it('an account with no sign-in yet only has its own record changed; a password set later uses the new address', async () => {
+    await w.run(w.admin, 'manage_access', { action: 'create_account', username: 'ed', name: 'Ed', email: 'ed@exmaple.com' });
+    await update(w.admin, { username: 'ed', email: 'ed@example.com' });
+    expect(await stored('ed')).toEqual({ name: 'Ed', email: 'ed@example.com', auth_user_id: null });
+    expect(fakeCredentials.signOuts).toEqual([]);
+    await w.run(w.admin, 'manage_access', { action: 'set_password', username: 'ed', password: 'now-can-sign-in' });
+    expect(fakeCredentials.users.get('auth-ed@example.com')?.email).toBe('ed@example.com');
+  });
+
+  it('an account without an email can be given one, and one that cannot sign in can have it cleared', async () => {
+    expect((await update(w.admin, { username: 'wes', email: 'wes@example.com' })).account.email).toBe('wes@example.com');
+    expect((await update(w.admin, { username: 'wes', email: null })).account.email).toBeNull();
+  });
+
+  it('refuses to clear the email of an account that signs in with it', async () => {
+    await person();
+    await expectError(update(w.admin, { username: 'pia', email: null }), 'validation_failed', /signs in with/);
+    expect((await stored('pia')).email).toBe('pia@example.com');
+  });
+
+  it('refuses an email another account uses, whatever its capitals, in either record', async () => {
+    await person();
+    await update(w.admin, { username: 'wes', email: 'wes@example.com' });
+    await expectError(update(w.admin, { username: 'pia', email: 'WES@example.com' }), 'conflict', /already/);
+    // A sign-in that Toralane's own table does not show under that address.
+    fakeCredentials.users.set('auth-stray', { email: 'stray@example.com', name: 'Stray' });
+    await expectError(update(w.admin, { username: 'pia', email: 'Stray@example.com' }), 'conflict', /already/);
+    expect((await stored('pia')).email).toBe('pia@example.com');
+    expect(fakeCredentials.users.get(auth)?.email).toBe('pia@example.com');
+    expect(fakeCredentials.signOuts).toEqual([]);
+    // Creating an account checks the same way.
+    await expectError(
+      w.run(w.admin, 'manage_access', { action: 'create_account', username: 'pia2', name: 'Pia 2', email: 'PIA@example.com' }),
+      'conflict',
+    );
+  });
+
+  it('needs something to change, a valid email, an existing account and the admin role', async () => {
+    await person();
+    await expectError(update(w.admin, { username: 'pia' }), 'validation_failed', /name or email/);
+    await expectError(update(w.admin, { username: 'pia', email: 'not an email' }), 'validation_failed');
+    await expectError(update(w.admin, { username: 'pia', name: '   ' }), 'validation_failed');
+    await expectError(update(w.admin, { username: 'nobody', name: 'X' }), 'not_found');
+    await expectError(update(w.manager, { username: 'pia', name: 'X' }), 'permission_denied', /admin role/);
+  });
+
+  describe('for yourself', () => {
+    it('your name changes without a password', async () => {
+      const pia = await person();
+      const res = await w.run(pia, 'update_profile', { name: 'Pia P.' });
+      expect(res.account).toMatchObject({ username: 'pia', name: 'Pia P.', email: 'pia@example.com' });
+      expect(fakeCredentials.users.get(auth)?.name).toBe('Pia P.');
+      expect((await w.run(w.writer, 'update_profile', { name: 'Wesley' })).account.name).toBe('Wesley');
+      expect(fakeCredentials.signOuts).toEqual([]);
+    });
+
+    it('your email changes with your current password; other browsers are signed out, this one is not', async () => {
+      const pia = await person();
+      const res = await w.run(pia, 'update_profile', { email: 'pia@new.example', current_password: pw });
+      expect(res.account.email).toBe('pia@new.example');
+      expect(res.signed_out).toBe(true);
+      expect(fakeCredentials.users.get(auth)?.email).toBe('pia@new.example');
+      expect(fakeCredentials.signOuts).toEqual([{ user: auth, keepSession: 'this-browser' }]);
+      expect(JSON.stringify(res)).not.toContain(pw);
+    });
+
+    it('refuses an email change without the right current password, an empty email, and a taken one', async () => {
+      const pia = await person();
+      await expectError(w.run(pia, 'update_profile', { email: 'pia@new.example' }), 'validation_failed', /current_password/);
+      await expectError(
+        w.run(pia, 'update_profile', { email: 'pia@new.example', current_password: 'wrong-wrong' }),
+        'permission_denied',
+        /current password is not correct/,
+      );
+      await expectError(w.run(pia, 'update_profile', { email: '', current_password: pw }), 'validation_failed');
+      await update(w.admin, { username: 'wes', email: 'wes@example.com' });
+      await expectError(w.run(pia, 'update_profile', { email: 'wes@example.com', current_password: pw }), 'conflict');
+      await expectError(w.run(pia, 'update_profile', {}), 'validation_failed', /name or email/);
+      expect((await stored('pia')).email).toBe('pia@example.com');
+      expect(fakeCredentials.signOuts).toEqual([]);
+    });
+
+    it('an account that works through tokens asks an admin for an email', async () => {
+      await expectError(
+        w.run(w.writer, 'update_profile', { email: 'wes@example.com', current_password: 'whatever-1' }),
+        'validation_failed',
+        /admin/,
+      );
+    });
+
+    it('whoami shows your email', async () => {
+      const pia = await person();
+      expect(await w.run(pia, 'whoami')).toMatchObject({ username: 'pia', email: 'pia@example.com' });
+      expect((await w.run(w.writer, 'whoami')).email).toBeNull();
+    });
+  });
+});
+
 describe('personal access tokens', () => {
   it('a token is shown once, stored hashed, and resolves to its account', async () => {
     const created = await w.run(w.writer, 'create_token', { name: 'Claude Code' });

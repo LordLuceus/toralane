@@ -129,10 +129,13 @@ const ROUTES: Route[] = [
     input: ({ params, body }) =>
       'active' in body
         ? { action: body.active ? 'reactivate_account' : 'deactivate_account', ...params }
-        : { action: 'set_role', role: body.role, ...params },
+        : 'role' in body
+          ? { action: 'set_role', role: body.role, ...params }
+          : { action: 'update_account', ...body, ...params },
   },
   { method: 'POST', path: '/accounts/:username/password', op: 'manage_access', input: body((p) => ({ action: 'set_password', ...p })) },
   { method: 'POST', path: '/account/password', op: 'change_password', input: body() },
+  { method: 'PATCH', path: '/account', op: 'update_profile', input: body() },
   { method: 'PUT', path: '/accounts/:username/grants/:project', op: 'manage_access', input: body((p) => ({ action: 'set_grant', ...p })) },
   {
     method: 'DELETE',

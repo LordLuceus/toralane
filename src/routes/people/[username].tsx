@@ -2,6 +2,7 @@ import { Title } from '@solidjs/meta';
 import { useParams, type RouteDefinition } from '@solidjs/router';
 import { For, Show, createMemo } from 'solid-js';
 
+import { NameAndEmail } from '../../components/NameAndEmail';
 import { Tokens } from '../../components/Tokens';
 import { useReport } from '../../components/announcer';
 import { useConfirm } from '../../components/confirm';
@@ -90,7 +91,8 @@ function Account(props: { account: AccountRow; projects: Project[]; isSelf: bool
         when={!props.isSelf}
         fallback={
           <p class="mt-3 text-sm text-muted">
-            You can't change your own role or deactivate yourself: ask another admin. Change your own password on the Account page.
+            You can't change your own role or deactivate yourself: ask another admin. Change your own name, email and password on the
+            Account page.
           </p>
         }
       >
@@ -108,6 +110,15 @@ function Account(props: { account: AccountRow; projects: Project[]; isSelf: bool
             {a().active ? 'Deactivate' : 'Reactivate'}
           </button>
         </form>
+      </Show>
+
+      {/* Your own are changed on the Account page, where the email asks for your password. */}
+      <Show when={!props.isSelf}>
+        <h2 class="mt-8 text-lg font-semibold">Name and email</h2>
+        <p class="mt-1 text-sm text-muted">
+          A person signs in with their email. Changing it signs them out of every browser; their password and tokens stay as they are.
+        </p>
+        <NameAndEmail account={a()} self={false} />
       </Show>
 
       <h2 class="mt-8 text-lg font-semibold">Project access</h2>
