@@ -29,6 +29,18 @@ pnpm dev                   # http://localhost:3000
 
 The first visit shows a setup form that creates the first admin. After that, admins create accounts: there is no public sign-up.
 
+### Development database with Docker Compose
+
+To run PostgreSQL 18 in Docker and the app on the host, set `DEV_POSTGRES_PASSWORD` in `.env` to a random hex string and use the same password in `DATABASE_URL=postgres://toralane:PASSWORD@127.0.0.1:5432/toralane`. Start the database with `docker compose -f compose.dev.yaml up -d --wait db`. The password initializes the volume on first use.
+
+To restore a custom-format dump into a **new, empty** database before running migrations, use the container's PostgreSQL tools:
+
+```bash
+docker compose -f compose.dev.yaml exec -T db pg_restore --single-transaction --no-owner --no-acl -U toralane -d toralane < backup.dump
+```
+
+Use PostgreSQL 18 client tools on the host for `pnpm db:backup` and `pnpm db:migrate`. Start the app with `pnpm dev`. Running `docker compose -f compose.dev.yaml down` keeps the development data in its own named volume.
+
 | Script                                        | Purpose                                                                           |
 | --------------------------------------------- | --------------------------------------------------------------------------------- |
 | `pnpm dev`                                    | Dev server with SSR                                                               |
