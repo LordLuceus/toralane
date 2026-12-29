@@ -42,11 +42,15 @@ describe('<Markdown />', () => {
       return container.querySelector('.prose-toralane')!;
     };
 
-    test('become links named by id and title, which stay in this tab', () => {
+    test('become links named by id with the title as a description, which stay in this tab', () => {
       const el = linked('Related to WEB-1, **OPS-12** and WEB-10.');
       const links = [...el.querySelectorAll('a')];
       expect(links.map((a) => a.textContent)).toEqual(['WEB-1', 'OPS-12']);
-      expect(links.map((a) => a.getAttribute('aria-label'))).toEqual(['WEB-1: Test run', 'OPS-12: Rotate <keys>']);
+      expect(links[0]).toHaveAccessibleName('WEB-1');
+      expect(links[1]).toHaveAccessibleName('OPS-12');
+      expect(links[0]).toHaveAccessibleDescription('Test run');
+      expect(links[1]).toHaveAccessibleDescription('Rotate <keys>');
+      expect(links.map((a) => a.title)).toEqual(['Test run', 'Rotate <keys>']);
       expect(links.map((a) => a.getAttribute('href'))).toEqual(['/go/WEB-1', '/go/OPS-12']);
       for (const a of links) expect(a).not.toHaveAttribute('target');
       // The text reads as before.

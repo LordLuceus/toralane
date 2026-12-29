@@ -302,16 +302,25 @@ test.describe('task panel', () => {
       await rest('POST', `/tasks/${other}/comments`, { body: `Same cause as ${bug}, and see ${run}.` });
 
       await open(page, project, bug);
-      // The link is named by the id and the title; the sentence still reads as it was written.
-      const link = panel(page).getByRole('link', { name: `${run}: Test run` });
+      // Inline mentions keep the key as their name; the title is a supplementary description.
+      const link = panel(page).getByRole('link', { name: run, exact: true });
       await expect(link).toHaveText(run);
+      await expect(link).toHaveAccessibleName(run);
+      await expect(link).toHaveAttribute('title', 'Test run');
+      await expect(link).toHaveAccessibleDescription('Test run');
+      // Tab onto the mention and follow it with the keyboard.
+      await link.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await expect(link).toBeFocused();
+      await page.screenshot({ path: test.info().outputPath('task-mention.png') });
       await expect(panel(page).getByText(`Found while doing ${run}. Not a task: ${project.key}-99.`)).toBeVisible();
       await expect(panel(page).getByRole('link', { name: new RegExp(`${project.key}-99`) })).toHaveCount(0);
       await expect(panel(page).getByRole('heading', { name: 'Mentioned in (1)' })).toBeVisible();
       await expect(mentions(page)).toHaveText([`${other}: Another · In Progress`]);
 
       // Follow the link: the other task opens in the panel, without leaving the board.
-      await link.click();
+      await link.press('Enter');
       await expect(page).toHaveURL(new RegExp(`/p/${project.key}\\?task=${run}$`));
       await expect(panel(page).getByLabel('Title')).toHaveValue('Test run');
       // The link that was followed has gone with the old task: focus is on the panel's heading.
@@ -326,7 +335,7 @@ test.describe('task panel', () => {
       await expect(panel(page).getByRole('heading', { name: `Task ${other}` })).toBeFocused();
       const inComment = panel(page).getByRole('region', { name: 'Comment 1 by ada' });
       await expect(inComment.getByRole('link')).toHaveText([bug, run]);
-      await expect(inComment.getByRole('link', { name: `${bug}: A bug it found` })).toBeVisible();
+      await expect(inComment.getByRole('link', { name: bug, exact: true })).toHaveAccessibleDescription('A bug it found');
       // A task nobody mentions has no such section.
       await expect(panel(page).getByRole('heading', { name: /Mentioned in/ })).toHaveCount(0);
     });
@@ -338,17 +347,14 @@ test.describe('task panel', () => {
       await page.getByLabel('Add a comment').fill(`Related to ${first}`);
       await page.getByRole('button', { name: 'Comment', exact: true }).click();
       await expect(announcement(page)).toHaveText(`Comment added to ${second}.`);
-      await expect(panel(page).getByRole('link', { name: `${first}: First` })).toBeVisible();
+      await expect(panel(page).getByRole('link', { name: first, exact: true })).toBeVisible();
 
       await page.getByRole('button', { name: 'Edit description' }).click();
       await page.getByLabel('Description').fill(`Blocks nothing. ${first} again.`);
       await page.getByRole('button', { name: 'Save description' }).click();
-      await expect(panel(page).getByRole('link', { name: `${first}: First` })).toHaveCount(2);
+      await expect(panel(page).getByRole('link', { name: first, exact: true })).toHaveCount(2);
 
-      await panel(page)
-        .getByRole('link', { name: `${first}: First` })
-        .first()
-        .click();
+      await panel(page).getByRole('link', { name: first, exact: true }).first().click();
       await expect(panel(page).getByRole('heading', { name: 'Mentioned in (1)' })).toBeVisible();
     });
 
@@ -356,9 +362,7 @@ test.describe('task panel', () => {
       const first = await project.task('First', { column: 'Todo' });
       const second = await project.task('Second', { column: 'Todo', description: `After ${first}` });
       await page.goto(`/p/${project.key}?view=list&task=${second}`);
-      await panel(page)
-        .getByRole('link', { name: `${first}: First` })
-        .click();
+      await panel(page).getByRole('link', { name: first, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`view=list&task=${first}$`));
       await expect(panel(page).getByLabel('Title', { exact: true })).toHaveValue('First');
     });
@@ -374,7 +378,7 @@ test.describe('task panel', () => {
         .click();
       await expect(page).toHaveURL(new RegExp(`/p/${elsewhere.key}\\?task=${there}$`));
       await expect(panel(page).getByLabel('Title')).toHaveValue('There');
-      await expect(panel(page).getByRole('link', { name: `${here}: Here` })).toHaveAttribute('href', `/p/${project.key}?task=${here}`);
+      await expect(panel(page).getByRole('link', { name: here, exact: true })).toHaveAttribute('href', `/p/${project.key}?task=${here}`);
     });
 
     test.describe('as a member', () => {

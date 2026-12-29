@@ -45,8 +45,8 @@ function linkTasks(root: HTMLElement, tasks: Map<string, string>, href: (id: str
       const a = document.createElement('a');
       a.href = href(match[0]);
       a.textContent = match[0];
-      // The id alone says little when read out: name the link by the task's title too.
-      a.setAttribute('aria-label', `${match[0]}: ${title}`);
+      // Keep inline reading concise; expose the full title as a supplementary description.
+      a.title = title;
       // The router then opens the task without scrolling the board back to the top.
       a.setAttribute('noscroll', '');
       parts.push(a);
